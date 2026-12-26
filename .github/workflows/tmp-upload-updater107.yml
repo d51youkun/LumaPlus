@@ -1,0 +1,14 @@
+name: tmp-upload-updater107
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload updater-v1.0.7 tmp-updater107/LumaPlusUpdater.cia tmp-updater107/LumaPlusUpdater-NAND.cia --clobber
