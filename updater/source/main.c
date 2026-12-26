@@ -1,0 +1,724 @@
+// Luma+ Updater
+// HOMEメニューからLuma+を最新リリースへ更新するアプリ。
+// NANDタイトルとしてインストールされる想定(SDが空/交換されても残る)。
+//
+// 仕組み:
+//  1. GitHub APIで最新リリースを確認し、現在のバージョン(SDの
+//     Luma+/バージョン.txt、無ければ不明)と比較する。
+//  2. 新版があれば配布ZIPをダウンロードし、SHA256(APIのdigest)を検証する。
+//  3. 旧boot.firmを Luma+/バックアップ/ へ退避してから、ZIP内の
+//     boot.firm・Luma+/配下・gm9/・boot.3dsx・config/・cia/ をSDへ展開する。
+//     チート/ とユーザーデータは上書きしない。
+//  4. CTRNAND側 rw/luma/boot.firm も同様にバックアップ後に更新する。
+//  失敗時は旧boot.firmへロールバックする。
+//
+// ライセンス: GPL-3.0-or-later (Luma+本体と同一)
+
+#include <3ds.h>
+#include <citro2d.h>
+#include <curl/curl.h>
+#include <jansson.h>
+#include <mbedtls/sha256.h>
+#include <minizip/unzip.h>
+
+#include <malloc.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define UPDATER_VERSION "1.2.0"
+#define API_URL "https://api.github.com/repos/d51youkun/LumaPlus/releases/latest"
+#define USER_AGENT "LumaPlus-Updater/" UPDATER_VERSION " (Nintendo 3DS)"
+
+#define SD_ROOT "sdmc:/"
+#define VERSION_FILE SD_ROOT "Luma+/バージョン.txt"
+#define BACKUP_DIR SD_ROOT "Luma+/バックアップ"
+#define TMP_ZIP SD_ROOT "Luma+/バックアップ/update-tmp.zip"
+#define TMP_FIRM SD_ROOT "boot.firm.tmp"
+
+// ---------- UI ----------
+static C3D_RenderTarget *top, *bottom;
+static C2D_Font font;
+static C2D_TextBuf textBuf;
+
+static char logLines[16][160];
+static int logCount = 0;
+static char statusLine[160] = "";
+static float progress = -1.0f; // 0..1, -1 = 非表示
+static char progressLabel[96] = "";
+
+static void ui_init(void) {
+    gfxInitDefault();
+    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
+    C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
+    C2D_Prepare();
+    top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+    bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+    font = C2D_FontLoadSystem(CFG_REGION_JPN);
+    textBuf = C2D_TextBufNew(8192);
+}
+
+static void draw_text(float x, float y, float scale, u32 color, const char *str) {
+    C2D_Text text;
+    C2D_TextFontParse(&text, font, textBuf, str);
+    C2D_TextOptimize(&text);
+    C2D_DrawText(&text, C2D_WithColor, x, y, 0.0f, scale, scale, color);
+}
+
+static void ui_draw(void) {
+    C2D_TextBufClear(textBuf);
+    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+    C2D_TargetClear(top, C2D_Color32(0x14, 0x1B, 0x2E, 0xFF));
+    C2D_SceneBegin(top);
+    draw_text(16, 12, 0.9f, C2D_Color32(0x7F, 0xC8, 0xFF, 0xFF), "Luma+ Updater");
+    draw_text(300, 16, 0.5f, C2D_Color32(0xAA, 0xBB, 0xCC, 0xFF), "v" UPDATER_VERSION);
+    float y = 52;
+    for (int i = 0; i < logCount; i++) {
+        draw_text(16, y, 0.55f, C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF), logLines[i]);
+        y += 18;
+    }
+    if (progress >= 0.0f) {
+        draw_text(16, 196, 0.55f, C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF), progressLabel);
+        C2D_DrawRectSolid(16, 216, 0.0f, 368, 10, C2D_Color32(0x33, 0x3D, 0x55, 0xFF));
+        C2D_DrawRectSolid(16, 216, 0.0f, 368 * progress, 10, C2D_Color32(0x3D, 0xA9, 0xFC, 0xFF));
+    }
+    C2D_TargetClear(bottom, C2D_Color32(0x0E, 0x13, 0x20, 0xFF));
+    C2D_SceneBegin(bottom);
+    // 下画面は最大 40文字程度で折り返し表示
+    char buf[200];
+    strncpy(buf, statusLine, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+    float by = 16;
+    char *p = buf;
+    while (*p) {
+        char save = 0;
+        if (strlen(p) > 84) { save = p[84]; p[84] = '\0'; }
+        draw_text(12, by, 0.55f, C2D_Color32(0xFF, 0xE0, 0x8A, 0xFF), p);
+        by += 18;
+        if (!save) break;
+        p[84] = save;
+        p += 84;
+    }
+    C3D_FrameEnd(0);
+}
+
+static void log_msg(const char *fmt, ...) {
+    char buf[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (logCount >= 8) {
+        memmove(logLines, logLines + 1, sizeof(logLines[0]) * 7);
+        logCount = 7;
+    }
+    strncpy(logLines[logCount++], buf, sizeof(logLines[0]) - 1);
+    ui_draw();
+}
+
+static void set_status(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(statusLine, sizeof(statusLine), fmt, ap);
+    va_end(ap);
+    ui_draw();
+}
+
+static u32 wait_key(void) {
+    while (aptMainLoop()) {
+        hidScanInput();
+        u32 down = hidKeysDown();
+        if (down) return down;
+        ui_draw();
+    }
+    return 0;
+}
+
+// ---------- ファイル補助 ----------
+static bool file_exists(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+static bool ensure_dir(const char *path) {
+    // sdmc:/a/b/c 形式の親から順に作る
+    char buf[512];
+    strncpy(buf, path, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+    for (char *p = buf + 6; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(buf, 0777);
+            *p = '/';
+        }
+    }
+    mkdir(buf, 0777);
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static bool copy_file(const char *src, const char *dst) {
+    FILE *in = fopen(src, "rb");
+    if (!in) return false;
+    char dir[512];
+    strncpy(dir, dst, sizeof(dir) - 1);
+    dir[sizeof(dir) - 1] = '\0';
+    char *slash = strrchr(dir, '/');
+    if (slash) { *slash = '\0'; ensure_dir(dir); }
+    FILE *out = fopen(dst, "wb");
+    if (!out) { fclose(in); return false; }
+    u8 buf[32768];
+    size_t n;
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) { ok = false; break; }
+    }
+    if (ferror(in)) ok = false;
+    fclose(in);
+    if (fclose(out) != 0) ok = false;
+    return ok;
+}
+
+static bool write_file_atomic(const char *dst, const void *data, size_t size) {
+    char tmp[560];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", dst);
+    char dir[512];
+    strncpy(dir, dst, sizeof(dir) - 1);
+    dir[sizeof(dir) - 1] = '\0';
+    char *slash = strrchr(dir, '/');
+    if (slash) { *slash = '\0'; ensure_dir(dir); }
+    FILE *out = fopen(tmp, "wb");
+    if (!out) return false;
+    bool ok = fwrite(data, 1, size, out) == size;
+    if (fclose(out) != 0) ok = false;
+    if (!ok) { unlink(tmp); return false; }
+    unlink(dst);
+    if (rename(tmp, dst) != 0) { unlink(tmp); return false; }
+    return true;
+}
+
+static void read_current_version(char *out, size_t outSize) {
+    strncpy(out, "不明", outSize - 1);
+    out[outSize - 1] = '\0';
+    FILE *f = fopen(VERSION_FILE, "r");
+    if (!f) return;
+    char buf[64] = "";
+    if (fgets(buf, sizeof(buf), f)) {
+        buf[strcspn(buf, "\r\n")] = '\0';
+        if (buf[0]) strncpy(out, buf, outSize - 1);
+    }
+    fclose(f);
+}
+
+// "1.2.0" 形式の比較。a<b:-1 a==b:0 a>b:1、不明は -1 扱い
+static int version_cmp(const char *a, const char *b) {
+    int av[3] = {0, 0, 0}, bv[3] = {0, 0, 0};
+    if (sscanf(a, "%d.%d.%d", &av[0], &av[1], &av[2]) < 1) return -1;
+    if (sscanf(b, "%d.%d.%d", &bv[0], &bv[1], &bv[2]) < 1) return 1;
+    for (int i = 0; i < 3; i++)
+        if (av[i] != bv[i]) return av[i] < bv[i] ? -1 : 1;
+    return 0;
+}
+
+// ---------- ネットワーク ----------
+typedef struct {
+    char *data;
+    size_t size, cap;
+} MemBuf;
+
+static size_t mem_write(void *ptr, size_t size, size_t nmemb, void *userdata) {
+    MemBuf *m = userdata;
+    size_t add = size * nmemb;
+    if (m->size + add + 1 > m->cap) {
+        size_t ncap = (m->size + add + 1) * 2;
+        char *nd = realloc(m->data, ncap);
+        if (!nd) return 0;
+        m->data = nd;
+        m->cap = ncap;
+    }
+    memcpy(m->data + m->size, ptr, add);
+    m->size += add;
+    m->data[m->size] = '\0';
+    return add;
+}
+
+typedef struct {
+    FILE *out;
+    mbedtls_sha256_context sha;
+} FileSink;
+
+static size_t file_write_cb(void *ptr, size_t size, size_t nmemb, void *userdata) {
+    FileSink *s = userdata;
+    size_t add = size * nmemb;
+    if (fwrite(ptr, 1, add, s->out) != add) return 0;
+    mbedtls_sha256_update(&s->sha, ptr, add);
+    return add;
+}
+
+static int progress_cb(void *clientp, curl_off_t dltotal, curl_off_t dlnow,
+                       curl_off_t ultotal, curl_off_t ulnow) {
+    (void)clientp; (void)ultotal; (void)ulnow;
+    if (dltotal > 0) {
+        progress = (float)dlnow / (float)dltotal;
+        snprintf(progressLabel, sizeof(progressLabel),
+                 "ダウンロード中... %lld / %lld KB",
+                 (long long)(dlnow / 1024), (long long)(dltotal / 1024));
+        ui_draw();
+    }
+    hidScanInput();
+    return (hidKeysHeld() & KEY_B) ? 1 : 0; // Bで中断
+}
+
+static CURL *make_curl(const char *url) {
+    CURL *curl = curl_easy_init();
+    if (!curl) return NULL;
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, USER_AGENT);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 20L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 300L);
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+    // 3DSにはGitHubのCAを検証する手段が標準で無いため、FBIと同様に
+    // 証明書検証は無効化し、代わりにSHA256ダイジェストで完全性を検証する。
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    return curl;
+}
+
+typedef struct {
+    char version[32];     // "1.2.0"
+    char zipUrl[1024];
+    char zipSha256[80];   // hex、無ければ空
+    long long zipSize;
+} ReleaseInfo;
+
+static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
+    memset(info, 0, sizeof(*info));
+    MemBuf m = {0};
+    CURL *curl = make_curl(API_URL);
+    if (!curl) { snprintf(err, errSize, "通信の初期化に失敗しました"); return false; }
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "Accept: application/vnd.github+json");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, mem_write);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &m);
+    CURLcode rc = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    if (rc != CURLE_OK) {
+        snprintf(err, errSize, "通信エラー: %s (Wi-Fiを確認してください)", curl_easy_strerror(rc));
+        free(m.data);
+        return false;
+    }
+    if (httpCode != 200 || !m.data) {
+        snprintf(err, errSize, "GitHubから取得できませんでした (HTTP %ld)", httpCode);
+        free(m.data);
+        return false;
+    }
+    json_error_t jerr;
+    json_t *root = json_loads(m.data, 0, &jerr);
+    free(m.data);
+    if (!root) { snprintf(err, errSize, "リリース情報の解析に失敗しました"); return false; }
+
+    const char *tag = json_string_value(json_object_get(root, "tag_name"));
+    if (tag) {
+        if (tag[0] == 'v' || tag[0] == 'V') tag++;
+        strncpy(info->version, tag, sizeof(info->version) - 1);
+    }
+    json_t *assets = json_object_get(root, "assets");
+    size_t i;
+    json_t *asset;
+    json_array_foreach(assets, i, asset) {
+        const char *name = json_string_value(json_object_get(asset, "name"));
+        const char *url = json_string_value(json_object_get(asset, "browser_download_url"));
+        if (!name || !url) continue;
+        size_t len = strlen(name);
+        if (len < 4 || strcmp(name + len - 4, ".zip") != 0) continue;
+        strncpy(info->zipUrl, url, sizeof(info->zipUrl) - 1);
+        info->zipSize = json_integer_value(json_object_get(asset, "size"));
+        const char *digest = json_string_value(json_object_get(asset, "digest"));
+        if (digest && strncmp(digest, "sha256:", 7) == 0)
+            strncpy(info->zipSha256, digest + 7, sizeof(info->zipSha256) - 1);
+        break;
+    }
+    json_decref(root);
+    if (!info->version[0] || !info->zipUrl[0]) {
+        snprintf(err, errSize, "最新リリースが見つかりませんでした");
+        return false;
+    }
+    return true;
+}
+
+static bool download_zip(const ReleaseInfo *info, char *err, size_t errSize) {
+    ensure_dir(BACKUP_DIR);
+    FILE *out = fopen(TMP_ZIP, "wb");
+    if (!out) {
+        snprintf(err, errSize, "SDカードに書き込めません (SDが挿さっているか確認)");
+        return false;
+    }
+    FileSink sink;
+    sink.out = out;
+    mbedtls_sha256_init(&sink.sha);
+    mbedtls_sha256_starts(&sink.sha, 0);
+
+    CURL *curl = make_curl(info->zipUrl);
+    if (!curl) { fclose(out); snprintf(err, errSize, "通信の初期化に失敗しました"); return false; }
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, file_write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress_cb);
+    progress = 0.0f;
+    snprintf(progressLabel, sizeof(progressLabel), "ダウンロード中... (Bで中断)");
+    ui_draw();
+    CURLcode rc = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_easy_cleanup(curl);
+    progress = -1.0f;
+    bool closeOk = fclose(out) == 0;
+    if (rc != CURLE_OK) {
+        mbedtls_sha256_free(&sink.sha);
+        unlink(TMP_ZIP);
+        snprintf(err, errSize, rc == CURLE_ABORTED_BY_CALLBACK
+                 ? "ダウンロードを中断しました"
+                 : "ダウンロード失敗: %s", curl_easy_strerror(rc));
+        return false;
+    }
+    if (httpCode != 200 || !closeOk) {
+        mbedtls_sha256_free(&sink.sha);
+        unlink(TMP_ZIP);
+        snprintf(err, errSize, "ダウンロード失敗 (HTTP %ld)", httpCode);
+        return false;
+    }
+    if (info->zipSha256[0]) {
+        u8 hash[32];
+        mbedtls_sha256_finish(&sink.sha, hash);
+        char hex[65];
+        for (int i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", hash[i]);
+        if (strcmp(hex, info->zipSha256) != 0) {
+            mbedtls_sha256_free(&sink.sha);
+            unlink(TMP_ZIP);
+            snprintf(err, errSize, "ファイルの検証(SHA256)に失敗しました。再試行してください");
+            return false;
+        }
+        log_msg("SHA256検証: OK");
+    }
+    mbedtls_sha256_free(&sink.sha);
+    return true;
+}
+
+// ---------- ZIP展開 ----------
+// ZIP内は LumaPlus-X.Y.Z/ フォルダ1つ。その中身をSDルートへ展開する。
+// ユーザーデータ(チート/)とREADME/licensesは上書きしない。
+static bool should_extract(const char *rel) {
+    if (strstr(rel, "..")) return false;
+    if (strncmp(rel, "チート/", strlen("チート/")) == 0) return false;
+    if (strcmp(rel, "README.md") == 0) return false;
+    if (strncmp(rel, "licenses/", 9) == 0) return false;
+    return true;
+}
+
+static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *firmUpdated) {
+    *firmUpdated = false;
+    unzFile zip = unzOpen(zipPath);
+    if (!zip) { snprintf(err, errSize, "ZIPを開けませんでした"); return false; }
+    unz_global_info gi;
+    if (unzGetGlobalInfo(zip, &gi) != UNZ_OK) {
+        unzClose(zip);
+        snprintf(err, errSize, "ZIPが壊れています");
+        return false;
+    }
+    int done = 0;
+    int rc = unzGoToFirstFile(zip);
+    while (rc == UNZ_OK) {
+        char name[512];
+        unz_file_info fi;
+        if (unzGetCurrentFileInfo(zip, &fi, name, sizeof(name), NULL, 0, NULL, 0) != UNZ_OK) break;
+        done++;
+        progress = gi.number_entry ? (float)done / (float)gi.number_entry : -1.0f;
+        snprintf(progressLabel, sizeof(progressLabel), "展開中... %d / %lu",
+                 done, (unsigned long)gi.number_entry);
+
+        // 先頭フォルダ(LumaPlus-X.Y.Z/)を取り除く
+        const char *rel = strchr(name, '/');
+        rel = rel ? rel + 1 : name;
+        bool isDir = name[0] && name[strlen(name) - 1] == '/';
+        if (rel[0] && !isDir && should_extract(rel)) {
+            char dst[640];
+            snprintf(dst, sizeof(dst), SD_ROOT "%s", rel);
+            // boot.firmは検証してから原子的に置換する
+            bool isFirm = strcmp(rel, "boot.firm") == 0;
+            char tmpDst[700];
+            snprintf(tmpDst, sizeof(tmpDst), "%s.tmp", dst);
+            char dir[640];
+            strncpy(dir, dst, sizeof(dir) - 1);
+            dir[sizeof(dir) - 1] = '\0';
+            char *slash = strrchr(dir, '/');
+            if (slash) { *slash = '\0'; ensure_dir(dir); }
+
+            if (unzOpenCurrentFile(zip) != UNZ_OK) {
+                unzClose(zip);
+                progress = -1.0f;
+                snprintf(err, errSize, "ZIPの展開に失敗しました (%s)", rel);
+                return false;
+            }
+            FILE *out = fopen(tmpDst, "wb");
+            if (!out) {
+                unzCloseCurrentFile(zip);
+                unzClose(zip);
+                progress = -1.0f;
+                snprintf(err, errSize, "SDへ書き込めません (%s)", rel);
+                return false;
+            }
+            u8 buf[32768];
+            int n;
+            bool ok = true;
+            char magic[4] = {0};
+            size_t total = 0;
+            while ((n = unzReadCurrentFile(zip, buf, sizeof(buf))) > 0) {
+                if (total < 4) memcpy(magic + total, buf, 4 - total < (size_t)n ? 4 - total : (size_t)n);
+                total += n;
+                if (fwrite(buf, 1, n, out) != (size_t)n) { ok = false; break; }
+            }
+            if (n < 0) ok = false;
+            unzCloseCurrentFile(zip);
+            if (fclose(out) != 0) ok = false;
+            if (isFirm && (total < 100 * 1024 || memcmp(magic, "FIRM", 4) != 0)) ok = false;
+            if (!ok) {
+                unlink(tmpDst);
+                unzClose(zip);
+                progress = -1.0f;
+                snprintf(err, errSize, "展開に失敗しました (%s)", rel);
+                return false;
+            }
+            unlink(dst);
+            if (rename(tmpDst, dst) != 0) {
+                unlink(tmpDst);
+                unzClose(zip);
+                progress = -1.0f;
+                snprintf(err, errSize, "ファイルの置換に失敗しました (%s)", rel);
+                return false;
+            }
+            if (isFirm) *firmUpdated = true;
+        } else if (rel[0] && isDir) {
+            char dst[640];
+            snprintf(dst, sizeof(dst), SD_ROOT "%s", rel);
+            ensure_dir(dst);
+        }
+        ui_draw();
+        rc = unzGoToNextFile(zip);
+    }
+    unzClose(zip);
+    progress = -1.0f;
+    return true;
+}
+
+// ---------- CTRNAND更新 ----------
+static bool update_ctrnand(char *err, size_t errSize) {
+    // SDの新しいboot.firmをメモリへ
+    FILE *f = fopen(SD_ROOT "boot.firm", "rb");
+    if (!f) { snprintf(err, errSize, "SDのboot.firmが読めません"); return false; }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size < 100 * 1024 || size > 4 * 1024 * 1024) {
+        fclose(f);
+        snprintf(err, errSize, "boot.firmのサイズが異常です");
+        return false;
+    }
+    u8 *data = malloc(size);
+    if (!data || fread(data, 1, size, f) != (size_t)size) {
+        free(data);
+        fclose(f);
+        snprintf(err, errSize, "boot.firmの読み込みに失敗しました");
+        return false;
+    }
+    fclose(f);
+    if (memcmp(data, "FIRM", 4) != 0) {
+        free(data);
+        snprintf(err, errSize, "boot.firmが壊れています");
+        return false;
+    }
+
+    FS_Archive archive;
+    Result res = FSUSER_OpenArchive(&archive, ARCHIVE_NAND_CTR_FS, fsMakePath(PATH_EMPTY, ""));
+    if (R_FAILED(res)) {
+        free(data);
+        snprintf(err, errSize, "CTRNANDを開けませんでした (0x%08lX)", res);
+        return false;
+    }
+    // 旧CTRNAND boot.firmをSDへバックアップ
+    Handle oldHandle;
+    res = FSUSER_OpenFile(&oldHandle, archive,
+                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"),
+                          FS_OPEN_READ, 0);
+    if (R_SUCCEEDED(res)) {
+        u64 oldSize = 0;
+        FSFILE_GetSize(oldHandle, &oldSize);
+        if (oldSize > 0 && oldSize <= 4 * 1024 * 1024) {
+            u8 *old = malloc(oldSize);
+            u32 read = 0;
+            if (old && R_SUCCEEDED(FSFILE_Read(oldHandle, &read, 0, old, oldSize)) && read == oldSize) {
+                ensure_dir(BACKUP_DIR);
+                write_file_atomic(BACKUP_DIR "/boot-ctrnand-backup.firm", old, oldSize);
+            }
+            free(old);
+        }
+        FSFILE_Close(oldHandle);
+    }
+    // ディレクトリ作成(既存ならエラー無視)
+    FSUSER_CreateDirectory(archive, fsMakePath(PATH_ASCII, "/rw"), 0);
+    FSUSER_CreateDirectory(archive, fsMakePath(PATH_ASCII, "/rw/luma"), 0);
+    // 一時ファイルへ書いてから置換
+    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"));
+    Handle handle;
+    res = FSUSER_OpenFile(&handle, archive,
+                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"),
+                          FS_OPEN_CREATE | FS_OPEN_WRITE, 0);
+    if (R_FAILED(res)) {
+        FSUSER_CloseArchive(archive);
+        free(data);
+        snprintf(err, errSize, "CTRNANDへ書き込めませんでした (0x%08lX)", res);
+        return false;
+    }
+    u32 written = 0;
+    res = FSFILE_Write(handle, &written, 0, data, size, FS_WRITE_FLUSH);
+    FSFILE_Close(handle);
+    free(data);
+    if (R_FAILED(res) || written != (u32)size) {
+        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"));
+        FSUSER_CloseArchive(archive);
+        snprintf(err, errSize, "CTRNANDへの書き込みに失敗しました (0x%08lX)", res);
+        return false;
+    }
+    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+    res = FSUSER_RenameFile(archive,
+                            fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"),
+                            archive,
+                            fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+    FSUSER_CloseArchive(archive);
+    if (R_FAILED(res)) {
+        snprintf(err, errSize, "CTRNANDのboot.firm置換に失敗しました (0x%08lX)。SD側は更新済みです", res);
+        return false;
+    }
+    return true;
+}
+
+// ---------- メイン ----------
+static u32 *socBuffer = NULL;
+
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    ui_init();
+    log_msg("Luma+ Updater v%s", UPDATER_VERSION);
+
+    char current[32];
+    read_current_version(current, sizeof(current));
+    log_msg("現在のLuma+: %s", current);
+
+    socBuffer = memalign(0x1000, 0x100000);
+    bool netOk = socBuffer && R_SUCCEEDED(socInit(socBuffer, 0x100000));
+    if (!netOk) {
+        set_status("ネットワーク初期化に失敗しました。Bボタンで終了");
+        while (aptMainLoop() && !(wait_key() & KEY_B)) {}
+        goto exit;
+    }
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+
+    while (aptMainLoop()) {
+        set_status("A: 最新バージョンを確認   B: 終了");
+        u32 key = wait_key();
+        if (key & KEY_B) break;
+        if (!(key & KEY_A)) continue;
+
+        log_msg("最新リリースを確認中...");
+        ReleaseInfo info;
+        char err[256] = "";
+        if (!fetch_latest(&info, err, sizeof(err))) {
+            log_msg("エラー: %s", err);
+            continue;
+        }
+        log_msg("最新版: Luma+ %s (%lld KB)", info.version, info.zipSize / 1024);
+        int cmp = version_cmp(current, info.version);
+        if (cmp >= 0) {
+            set_status("すでに最新です (Luma+ %s)。A: 再確認  B: 終了", current);
+            continue;
+        }
+        set_status("Luma+ %s へ更新しますか?  A: 更新する  B: やめる", info.version);
+        key = wait_key();
+        if (!(key & KEY_A)) continue;
+
+        // 旧boot.firmバックアップ
+        ensure_dir(BACKUP_DIR);
+        char backupPath[256];
+        snprintf(backupPath, sizeof(backupPath), BACKUP_DIR "/boot-%s-backup.firm", current);
+        bool haveBackup = false;
+        if (file_exists(SD_ROOT "boot.firm")) {
+            haveBackup = copy_file(SD_ROOT "boot.firm", backupPath);
+            log_msg(haveBackup ? "旧boot.firmをバックアップしました"
+                               : "警告: バックアップに失敗しました");
+        }
+
+        if (!download_zip(&info, err, sizeof(err))) {
+            log_msg("エラー: %s", err);
+            continue;
+        }
+        log_msg("ダウンロード完了。展開しています...");
+        bool firmUpdated = false;
+        if (!extract_zip(TMP_ZIP, err, sizeof(err), &firmUpdated)) {
+            log_msg("エラー: %s", err);
+            if (haveBackup && firmUpdated) {
+                if (copy_file(backupPath, SD_ROOT "boot.firm"))
+                    log_msg("旧boot.firmへ戻しました");
+            }
+            unlink(TMP_ZIP);
+            continue;
+        }
+        unlink(TMP_ZIP);
+        if (!firmUpdated) {
+            log_msg("エラー: ZIP内にboot.firmがありませんでした");
+            continue;
+        }
+        log_msg("SD側の更新が完了しました");
+
+        // バージョン記録
+        char verBuf[64];
+        snprintf(verBuf, sizeof(verBuf), "%s\n", info.version);
+        write_file_atomic(VERSION_FILE, verBuf, strlen(verBuf));
+        strncpy(current, info.version, sizeof(current) - 1);
+
+        set_status("本体側(CTRNAND)も更新しますか? SDなし起動用です。A: 更新する  B: しない");
+        key = wait_key();
+        if (key & KEY_A) {
+            log_msg("CTRNANDを更新中...");
+            if (update_ctrnand(err, sizeof(err)))
+                log_msg("CTRNANDの更新が完了しました");
+            else
+                log_msg("エラー: %s", err);
+        }
+        log_msg("更新完了: Luma+ %s", info.version);
+        set_status("再起動すると新しいLuma+になります。A: 再起動  B: 終了");
+        key = wait_key();
+        if (key & KEY_A) {
+            APT_HardwareResetAsync();
+        }
+        break;
+    }
+
+    curl_global_cleanup();
+    socExit();
+exit:
+    free(socBuffer);
+    C2D_TextBufDelete(textBuf);
+    C2D_Fini();
+    C3D_Fini();
+    gfxExit();
+    return 0;
+}
