@@ -1,0 +1,33 @@
+Author: Luma+
+
+Version: # Plugin version (keep in sync with Sources/main.cpp)
+    Major: 1
+    Minor: 0
+    Revision: 0
+
+Targets: # Low TitleId of games which are compatible with this plugin (0 for all)
+
+Title: Luma+ Action Replay
+
+Summary: Luma+ default plugin (Japanese menu, cheat txt loader)
+
+Description: |
+  Luma+に同梱される標準プラグインです。
+  SELECTキーでメニューが開きます。
+
+  チートコードは次の順で読み込まれます。
+    1. /チート/<タイトルID>.txt
+    2. /cheats/<タイトルID>.txt
+    3. プラグインデータ内の cheats.txt
+
+  チートファイルはUTF-8で書いてください。
+  日本語のチート名・フォルダ名がそのまま表示されます。
+
+  Powered by CTRPluginFramework
+  Copyright (c) The Pixellizer Group
+
+Compatibility: Any
+
+MemorySize: 5MiB
+
+UsePrivateMemory: false

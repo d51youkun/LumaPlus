@@ -1,0 +1,7 @@
+[submodule "plugin/libctrpf/Library/libcwav"]
+	path = plugin/libctrpf/Library/libcwav
+	url = https://github.com/mariohackandglitch/libcwav.git
+[submodule "fbi/FBI-JP/buildtools"]
+	path = fbi/FBI-JP/buildtools
+	url = https://github.com/Steveice10/buildtools
+	shallow = true
