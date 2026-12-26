@@ -210,7 +210,7 @@ void main(int argc, char **argv, u32 magicWord)
         drawString(true, 10, posY + 2 * SPACING_Y, COLOR_WHITE, "どれかボタンを押してください");
         waitInput(false);
         while (HID_PAD & MENU_BUTTONS);
-        wait(2000ULL);
+        wait(200ULL); // Luma+: was 2000ms, pure boot delay
     }
 
     //Determine if this is a firmlaunch boot
@@ -291,7 +291,7 @@ void main(int argc, char **argv, u32 magicWord)
     if(pinExists && !shouldLoadConfigMenu)
     {
         while(HID_PAD & PIN_BUTTONS);
-        wait(2000ULL);
+        wait(500ULL); // Luma+: was 2000ms; still leaves time for SELECT
 
         //Update pressed buttons
         pressed = HID_PAD;
