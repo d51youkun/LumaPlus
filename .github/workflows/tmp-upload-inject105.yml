@@ -1,0 +1,13 @@
+name: tmp-upload-inject105
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create cheatstore-v1.0.5 tmp-inject105/InjectPack-1.0.5.zip tmp-inject105/LumaPlus-Restore.gm9 --title "チートストア注入パック v1.0.5" --notes-file tmp-inject105/notes.md
