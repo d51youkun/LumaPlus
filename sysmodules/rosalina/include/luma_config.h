@@ -44,9 +44,11 @@ enum singleOptions
     ENABLESAFEFIRMROSALINA,
     DISABLEESHOP, // Luma+: bit 10
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
+    AUTODELETEUPDATE, // Luma+: bit 12
+    BLOCKUPDATENOTIFY, // Luma+: bit 13
 };
 
-#define LUMAPLUS_VERSION "1.1.0"
+#define LUMAPLUS_VERSION "1.3.0"
 
 enum multiOptions
 {
