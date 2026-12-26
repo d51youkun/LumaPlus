@@ -35,6 +35,8 @@ enum singleOptions
     ENABLESAFEFIRMROSALINA,
     DISABLEESHOP, // Luma+: bit 10
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
+    AUTODELETEUPDATE, // Luma+: bit 12
+    BLOCKUPDATENOTIFY, // Luma+: bit 13
 };
 
 extern u32 config, multiConfig, bootConfig;
@@ -45,6 +47,7 @@ u32 getKExtSize(void);
 u32 getStolenSystemMemRegionSize(void);
 bool isTitleLaunchPrevented(u64 titleId);
 bool isEShopLaunchPrevented(u64 titleId); // Luma+
+bool isUpdateNotifyLaunchPrevented(u64 titleId); // Luma+
 void syncHomeIconVisibility(u64 menuTitleId); // Luma+
 
 void injectLumaReservedFirmlaunchParams(void *params);
