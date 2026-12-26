@@ -1,7 +1,7 @@
-# Luma+ 1.4.0
+# Luma+ 1.4.1
 
 日本語まわりの使い勝手を強化した 3DS 向け CFW です。
-**1.0.0は実機で設定画面・メニューの起動確認済み。1.1.0〜1.4.0自体は実機未確認です。** 導入前に NAND バックアップを必ず行ってください。
+**1.0.0は実機で設定画面・メニューの起動確認済み。1.1.0〜1.4.1自体は実機未確認です。** 導入前に NAND バックアップを必ず行ってください。
 うまく起動しない場合は SD カードを抜けば本体側（CTRNAND）の従来 Luma で起動できます。
 
 配布 ZIP は「空の SD でもそのまま使える完全パック」です。
@@ -9,11 +9,11 @@ Homebrew Launcher（`boot.3dsx`）、GodMode9、日本語 FBI まで同梱して
 
 ## 置き方（これだけ）
 
-1. `LumaPlus-1.4.0.zip` を展開する（`LumaPlus-1.4.0` フォルダが1つ出てきます）
+1. `LumaPlus-1.4.1.zip` を展開する（`LumaPlus-1.4.1` フォルダが1つ出てきます）
 2. そのフォルダを開いて、**中身をまるごと SD カードのルートにコピー**する
    （`boot.firm`、`boot.3dsx`、`Luma+/`、`チート/`、`3ds/`、`cia/`、`config/`、
    `README.md`、`licenses/` が並んでいます。`README.md` と `licenses/` は SD に置かれても無害です）
-3. 3DS を起動する。SELECT を押しながら電源 ON で設定画面が `Luma+ 1.4.0` 表記か確認する
+3. 3DS を起動する。SELECT を押しながら電源 ON で設定画面が `Luma+ 1.4.1` 表記か確認する
 
 - SD が空（`Nintendo 3DS` フォルダだけ）でもこれで使えます。
 - **`Nintendo 3DS` フォルダは消さない・触らないでください。** ゲームとセーブが入っています。
@@ -41,7 +41,7 @@ Homebrew Launcher（`boot.3dsx`）、GodMode9、日本語 FBI まで同梱して
 
 ## 機能
 
-- ブランド表記を Luma+ に統一（設定画面に `Luma+ 1.4.0 設定` と表示）
+- ブランド表記を Luma+ に統一（設定画面に `Luma+ 1.4.1 設定` と表示）
 - 日本語フォルダ対応：`/Luma+/` 配下の日本語サブフォルダを優先して読み、従来の `/luma/` も併読（両対応）
 - 設定画面（SELECT起動）・チェインローダー（START起動）・例外画面・PIN画面・警告文まで日本語化
 - Luma+メニュー（旧Rosalina）の全サブメニュー・ダイアログ・説明文を日本語化。クレジットは作者・洋平中心に書き直し
@@ -153,22 +153,3 @@ SDカードが空でも・交換されてもHOMEに残ります。
   （`licenses/LICENSE-FBI-MIT.txt`、ほか stb_image / quirc のライセンス同梱）
 - 日本語フォント：Noto 由来（OFL 表記はソース側に記載）
 - Luma+ は LumaTeam および任天堂とは無関係の非公式フォークです。
-
-## ソース構成とビルド
-
-- CFW 本体：リポジトリルート（GPLv3）
-- `plugin/libctrpf/`：日本語化した libctrpf フォーク
-- `plugin/lumaplus-plugin/`：同梱プラグイン（default.3gx）のソース
-- `fbi/FBI-JP/`：日本語 FBI（MIT、アプリ内更新無効化済み）
-- `updater/`：Luma+ Updater（HOMEから更新するNANDタイトルアプリ、GPLv3）
-- `licenses/`：同梱物のライセンス一式
-
-ビルドには devkitARM（3ds-dev）・libctru・firmtool・makerom・bannertool が必要です。
-各コンポーネントのフォルダで `make` すると成果物が生成されます。
-リリース資産 `LumaPlus-1.4.0.zip` は、展開すると `LumaPlus-1.4.0` フォルダが1つ出てきて、
-その中身をまるごと SD ルートにコピーすれば使える完全パックです。
-Homebrew Launcher と GodMode9 は公式リリースの無改変同梱です。
-
-## 公開について
-
-- 配布は無料です。libctrpf のライセンス条件により、有料者限定での配布はしません。
