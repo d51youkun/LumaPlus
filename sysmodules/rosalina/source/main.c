@@ -37,6 +37,7 @@
 #include "menus/screen_filters.h"
 #include "menus/cheats.h"
 #include "menus/sysconfig.h"
+#include "menus/update_delete.h"
 #include "input_redirection.h"
 #include "minisoc.h"
 #include "draw.h"
@@ -272,6 +273,7 @@ int main(void)
     MyThread *taskRunnerThread = taskRunnerCreateThread();
     MyThread *errDispThread = errDispCreateThread();
     bootdiagCreateThread();
+    UpdateDelete_StartAutoDeleteThread(); // Luma+: auto-delete update pending titles
 
     if (R_FAILED(ServiceManager_Run(services, notifications, NULL)))
         svcBreak(USERBREAK_PANIC);
