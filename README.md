@@ -9,9 +9,10 @@ Homebrew Launcher（`boot.3dsx`）、GodMode9、日本語 FBI まで同梱して
 
 ## 置き方（これだけ）
 
-1. `LumaPlus-1.0.0.zip` を展開する
-2. 展開して出てきたもの（`boot.firm`、`boot.3dsx`、`Luma+/`、`チート/`、`3ds/`、`cia/`、`config/`）を
-   **全部選択して、SD カードのルートにそのままコピー**する
+1. `LumaPlus-1.0.0.zip` を展開する（`LumaPlus-1.0.0` フォルダが1つ出てきます）
+2. そのフォルダを開いて、**中身をまるごと SD カードのルートにコピー**する
+   （`boot.firm`、`boot.3dsx`、`Luma+/`、`チート/`、`3ds/`、`cia/`、`config/`、
+   `README.md`、`licenses/` が並んでいます。`README.md` と `licenses/` は SD に置かれても無害です）
 3. 3DS を起動する。SELECT を押しながら電源 ON で設定画面が `Luma+ 1.0.0` 表記か確認する
 
 - SD が空（`Nintendo 3DS` フォルダだけ）でもこれで使えます。
@@ -65,10 +66,10 @@ SD:/
 │  ├ システムモジュール/     ← .cxi/.ips のシステムモジュール差し替え（上級者向け）
 │  ├ スクリーンショット/     ← Rosalina で撮った画像の保存先
 │  ├ ダンプ/               ← 例外・メモリダンプの保存先
-│  ├ バックアップ/          ← 設定の世代バックアップ（設定-1〜3.ini）と必須ファイル退避
-│  └ ドキュメント/          ← この README とライセンス一式（起動には影響しません）
+│  └ バックアップ/          ← 設定の世代バックアップ（設定-1〜3.ini）と必須ファイル退避
 ├ チート/<タイトルID>.txt   ← チートコード（UTF-8）。プラグインが最優先で読む
 ├ cia/FBI-JP.cia            ← 日本語 FBI の CIA（インストール用）
+├ README.md / licenses/     ← この説明とライセンス一式（SD に置かれても無害）
 ├ 3ds/                      ← Homebrew Launcher 用アプリ（.3dsx）。名前固定
 └ Nintendo 3DS/             ← ゲームとセーブ。名前固定、消さない・触らない
 ```
@@ -86,15 +87,15 @@ SD:/
 
 ## クレジット・ライセンス
 
-- Luma3DS：LumaTeam ほか貢献者。GPLv3（`Luma+/ドキュメント/licenses/LICENSE-Luma3DS-GPLv3.txt`）
+- Luma3DS：LumaTeam ほか貢献者。GPLv3（`licenses/LICENSE-Luma3DS-GPLv3.txt`）
 - Homebrew Launcher（hbmenu）v2.4.4：fincs / devkitPro。公式リリース
   （https://github.com/devkitPro/3ds-hbmenu ）の無改変同梱
 - GodMode9 v2.2.3：d0k3。GPLv3（公式リリース https://github.com/d0k3/GodMode9 の無改変同梱。
-  `Luma+/ドキュメント/licenses/LICENSE-GodMode9-GPLv3.txt`）
+  `licenses/LICENSE-GodMode9-GPLv3.txt`）
 - CTRPluginFramework / libctrpf：Nanquitas、PabloMK7 ほか。独自ライセンス
-  （無料配布での再配布・改変可。有料者限定配布は不可。`Luma+/ドキュメント/licenses/LICENSE-libctrpf.txt`）
+  （無料配布での再配布・改変可。有料者限定配布は不可。`licenses/LICENSE-libctrpf.txt`）
 - FBI：Steveice10、日本語化 yu_（Yu08083/FBI-JP）。MIT
-  （`Luma+/ドキュメント/licenses/LICENSE-FBI-MIT.txt`、ほか stb_image / quirc のライセンス同梱）
+  （`licenses/LICENSE-FBI-MIT.txt`、ほか stb_image / quirc のライセンス同梱）
 - 日本語フォント：Noto 由来（OFL 表記はソース側に記載）
 - Luma+ は LumaTeam および任天堂とは無関係の非公式フォークです。
 
@@ -108,8 +109,8 @@ SD:/
 
 ビルドには devkitARM（3ds-dev）・libctru・firmtool・makerom・bannertool が必要です。
 各コンポーネントのフォルダで `make` すると成果物が生成されます。
-リリース資産 `LumaPlus-1.0.0.zip` は、展開した中身をそのまま SD ルートに置ける完全パックです
-（`boot.firm`、`boot.3dsx`、`Luma+/`、`チート/`、`3ds/`、`cia/`、`config/`）。
+リリース資産 `LumaPlus-1.0.0.zip` は、展開すると `LumaPlus-1.0.0` フォルダが1つ出てきて、
+その中身をまるごと SD ルートにコピーすれば使える完全パックです。
 Homebrew Launcher と GodMode9 は公式リリースの無改変同梱です。
 
 ## 公開について
