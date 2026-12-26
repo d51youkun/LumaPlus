@@ -49,7 +49,7 @@ enum singleOptions
     ENABLECAPTURE, // Luma+: bit 14
 };
 
-#define LUMAPLUS_VERSION "1.4.0"
+#define LUMAPLUS_VERSION "1.4.1"
 
 enum multiOptions
 {
