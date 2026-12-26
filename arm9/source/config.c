@@ -77,7 +77,13 @@ static const char *singleOptionIniNamesMisc[] = {
     "enable_safe_firm_rosalina",
     "disable_eshop",
     "hide_health_and_safety",
+    "auto_delete_system_update",
+    "block_update_notification",
 };
+
+// Luma+: whether the two update-blocking keys were present in the ini.
+// Absent (old config) means default ON, see parseIniBuffer().
+static bool seenAutoDeleteUpdateKey, seenBlockUpdateNotifyKey;
 
 static const char *keyNames[] = {
     "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y",
@@ -566,6 +572,8 @@ static int configIniHandler(void* user, const char* section, const char* name, c
                 bool opt;
                 CHECK_PARSE_OPTION(parseBoolOption(&opt, value));
                 cfg->config |= (u32)opt << (i + (u32)PATCHUNITINFO);
+                if (i + (u32)PATCHUNITINFO == (u32)AUTODELETEUPDATE) seenAutoDeleteUpdateKey = true;
+                if (i + (u32)PATCHUNITINFO == (u32)BLOCKUPDATENOTIFY) seenBlockUpdateNotifyKey = true;
                 return 1;
             }
         }
@@ -659,7 +667,8 @@ static size_t saveLumaIniConfigToStr(char *out)
 
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
-        (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY)
+        (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY),
+        (int)CONFIG(AUTODELETEUPDATE), (int)CONFIG(BLOCKUPDATENOTIFY)
     );
 
     return n < 0 ? 0 : (size_t)n;
@@ -674,11 +683,20 @@ static bool parseIniBuffer(void)
     // ini handler ORs bits into configData, so start from a clean slate
     // for every attempt (main file, legacy file, backups).
     memset(&configData, 0, sizeof(CfgData));
+    seenAutoDeleteUpdateKey = seenBlockUpdateNotifyKey = false;
     hasIniParseError = false;
     iniParseErrorLine = 0;
-    return ini_parse_string(tmpIniBuffer, &configIniHandler, &configData) >= 0 && !hasIniParseError &&
+    bool ok = ini_parse_string(tmpIniBuffer, &configIniHandler, &configData) >= 0 && !hasIniParseError &&
            configData.formatVersionMajor == CONFIG_VERSIONMAJOR &&
            configData.formatVersionMinor == CONFIG_VERSIONMINOR;
+    if (ok) {
+        // Luma+ 1.3.0: update blocking defaults to ON when the keys are
+        // absent (config written by an older version). An explicit 0 in
+        // the ini is respected.
+        if (!seenAutoDeleteUpdateKey) configData.config |= 1u << AUTODELETEUPDATE;
+        if (!seenBlockUpdateNotifyKey) configData.config |= 1u << BLOCKUPDATENOTIFY;
+    }
+    return ok;
 }
 
 static bool readLumaIniConfig(void)
@@ -861,7 +879,8 @@ bool readConfig(void)
         configData.formatVersionMajor = CONFIG_VERSIONMAJOR;
         configData.formatVersionMinor = CONFIG_VERSIONMINOR;
         configData.config |= 1u << PATCHVERSTRING;
-        configData.splashDurationMsec = 3000;
+        configData.config |= (1u << AUTODELETEUPDATE) | (1u << BLOCKUPDATENOTIFY); // Luma+: default ON
+        configData.splashDurationMsec = 500; // Luma+: fast boot
         configData.hbldr3dsxTitleId = HBLDR_DEFAULT_3DSX_TID;
         configData.rosalinaMenuCombo = 1u << 9 | 1u << 7 | 1u << 2; // L+Start+Select
         configData.topScreenFilter.cct = 6500; // default temp, no-op
@@ -943,9 +962,11 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) GBA起動画面を表示",
                                                "( ) eショップを無効化 (eShop / mint)",
                                                "( ) 「安全に使用するために」を非表示",
+                                               "( ) 本体更新の待機データを自動で消す",
+                                               "( ) ソフト更新のおしらせを受け取らない",
 
                                                // Should always be the last 2 entries
-                                               "\nチェインローダーを起動",
+                                               "チェインローダーを起動",
                                                "保存して終了"
                                              };
 
@@ -1042,6 +1063,23 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "戻して再起動すると元に\n"
                                                  "戻ります。",
 
+                                                 "ダウンロード済みの本体更新\n"
+                                                 "待機データを、起動後と定期\n"
+                                                 "的に自動で消します。\n\n"
+                                                 "更新をすすめる表示が出なく\n"
+                                                 "なります。ゲーム本体や\n"
+                                                 "セーブは消しません。",
+
+                                                 "更新チェックをするnimを\n"
+                                                 "起動させず、更新サーバーや\n"
+                                                 "eショップへそもそも接続\n"
+                                                 "させません。\n\n"
+                                                 "ソフト更新のおしらせ自体が\n"
+                                                 "来なくなります。eショップ\n"
+                                                 "からのダウンロードや本体\n"
+                                                 "更新もできなくなります。\n"
+                                                 "再起動後に反映されます。",
+
                                                 // Should always be the last 2 entries
                                                 "チェインローダーの\n"
                                                 "メニューを開きます。",
@@ -1092,6 +1130,8 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true, .bit = SHOWGBABOOT },
         { .visible = true, .bit = DISABLEESHOP },
         { .visible = true, .bit = HIDEHEALTHANDSAFETY },
+        { .visible = true, .bit = AUTODELETEUPDATE },
+        { .visible = true, .bit = BLOCKUPDATENOTIFY },
         { .visible = true, .bit = -1 },
         { .visible = true, .bit = -1 },
     };
