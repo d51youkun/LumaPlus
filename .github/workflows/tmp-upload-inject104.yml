@@ -1,0 +1,13 @@
+name: tmp-upload-inject104
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload cheatstore-v1.0.4 tmp-inject104/InjectPack-1.0.4.zip tmp-inject104/LumaPlus-Restore.gm9 --clobber
