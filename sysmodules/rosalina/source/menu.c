@@ -39,6 +39,7 @@
 #include "plugin.h"
 #include "menus/screen_filters.h"
 #include "shell.h"
+#include "capture.h"
 
 //#define ROSALINA_MENU_SELF_SCREENSHOT 1 // uncomment this to enable the feature
 
@@ -369,15 +370,21 @@ void menuThreadMain(void)
 
     menuReadScreenTypes();
 
+    u32 loopCount = 0;
     while(!preTerminationRequested)
     {
-        svcSleepThread(50 * 1000 * 1000LL);
+        // Poll faster while recording so frames are grabbed at ~15fps;
+        // cheats keep their original ~50ms cadence.
+        svcSleepThread((Capture_IsRecording() ? 16 : 50) * 1000 * 1000LL);
         if (menuShouldExit)
             continue;
 
-        Cheat_ApplyCheats();
+        if (!Capture_IsRecording() || (loopCount++ % 3) == 0)
+            Cheat_ApplyCheats();
 
         u32 kHeld = scanHeldKeys();
+
+        Capture_Poll(kHeld);
 
         if(((kHeld & menuCombo) == menuCombo) && !g_blockMenuOpen)
         {

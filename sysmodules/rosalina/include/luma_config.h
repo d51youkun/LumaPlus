@@ -46,9 +46,10 @@ enum singleOptions
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
     AUTODELETEUPDATE, // Luma+: bit 12
     BLOCKUPDATENOTIFY, // Luma+: bit 13
+    ENABLECAPTURE, // Luma+: bit 14
 };
 
-#define LUMAPLUS_VERSION "1.3.0"
+#define LUMAPLUS_VERSION "1.4.0"
 
 enum multiOptions
 {

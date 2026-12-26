@@ -38,6 +38,7 @@
 #include "menus/cheats.h"
 #include "menus/sysconfig.h"
 #include "menus/update_delete.h"
+#include "capture.h"
 #include "input_redirection.h"
 #include "minisoc.h"
 #include "draw.h"
@@ -274,6 +275,7 @@ int main(void)
     MyThread *errDispThread = errDispCreateThread();
     bootdiagCreateThread();
     UpdateDelete_StartAutoDeleteThread(); // Luma+: auto-delete update pending titles
+    Capture_Init(); // Luma+: built-in screen recording
 
     if (R_FAILED(ServiceManager_Run(services, notifications, NULL)))
         svcBreak(USERBREAK_PANIC);

@@ -79,11 +79,12 @@ static const char *singleOptionIniNamesMisc[] = {
     "hide_health_and_safety",
     "auto_delete_system_update",
     "block_update_notification",
+    "enable_screen_capture",
 };
 
 // Luma+: whether the two update-blocking keys were present in the ini.
 // Absent (old config) means default ON, see parseIniBuffer().
-static bool seenAutoDeleteUpdateKey, seenBlockUpdateNotifyKey;
+static bool seenAutoDeleteUpdateKey, seenBlockUpdateNotifyKey, seenCaptureKey;
 
 static const char *keyNames[] = {
     "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y",
@@ -574,6 +575,7 @@ static int configIniHandler(void* user, const char* section, const char* name, c
                 cfg->config |= (u32)opt << (i + (u32)PATCHUNITINFO);
                 if (i + (u32)PATCHUNITINFO == (u32)AUTODELETEUPDATE) seenAutoDeleteUpdateKey = true;
                 if (i + (u32)PATCHUNITINFO == (u32)BLOCKUPDATENOTIFY) seenBlockUpdateNotifyKey = true;
+                if (i + (u32)PATCHUNITINFO == (u32)ENABLECAPTURE) seenCaptureKey = true;
                 return 1;
             }
         }
@@ -668,7 +670,8 @@ static size_t saveLumaIniConfigToStr(char *out)
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
         (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY),
-        (int)CONFIG(AUTODELETEUPDATE), (int)CONFIG(BLOCKUPDATENOTIFY)
+        (int)CONFIG(AUTODELETEUPDATE), (int)CONFIG(BLOCKUPDATENOTIFY),
+        (int)CONFIG(ENABLECAPTURE)
     );
 
     return n < 0 ? 0 : (size_t)n;
@@ -683,7 +686,7 @@ static bool parseIniBuffer(void)
     // ini handler ORs bits into configData, so start from a clean slate
     // for every attempt (main file, legacy file, backups).
     memset(&configData, 0, sizeof(CfgData));
-    seenAutoDeleteUpdateKey = seenBlockUpdateNotifyKey = false;
+    seenAutoDeleteUpdateKey = seenBlockUpdateNotifyKey = seenCaptureKey = false;
     hasIniParseError = false;
     iniParseErrorLine = 0;
     bool ok = ini_parse_string(tmpIniBuffer, &configIniHandler, &configData) >= 0 && !hasIniParseError &&
@@ -695,6 +698,7 @@ static bool parseIniBuffer(void)
         // the ini is respected.
         if (!seenAutoDeleteUpdateKey) configData.config |= 1u << AUTODELETEUPDATE;
         if (!seenBlockUpdateNotifyKey) configData.config |= 1u << BLOCKUPDATENOTIFY;
+        if (!seenCaptureKey) configData.config |= 1u << ENABLECAPTURE;
     }
     return ok;
 }
@@ -879,7 +883,7 @@ bool readConfig(void)
         configData.formatVersionMajor = CONFIG_VERSIONMAJOR;
         configData.formatVersionMinor = CONFIG_VERSIONMINOR;
         configData.config |= 1u << PATCHVERSTRING;
-        configData.config |= (1u << AUTODELETEUPDATE) | (1u << BLOCKUPDATENOTIFY); // Luma+: default ON
+        configData.config |= (1u << AUTODELETEUPDATE) | (1u << BLOCKUPDATENOTIFY) | (1u << ENABLECAPTURE); // Luma+: default ON
         configData.splashDurationMsec = 500; // Luma+: fast boot
         configData.hbldr3dsxTitleId = HBLDR_DEFAULT_3DSX_TID;
         configData.rosalinaMenuCombo = 1u << 9 | 1u << 7 | 1u << 2; // L+Start+Select
@@ -964,6 +968,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) 「安全に使用するために」を非表示",
                                                "( ) 本体更新の待機データを自動で消す",
                                                "( ) ソフト更新のおしらせを受け取らない",
+                                               "( ) 画面録画を有効化",
 
                                                // Should always be the last 2 entries
                                                "チェインローダーを起動",
@@ -1080,6 +1085,14 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "更新もできなくなります。\n"
                                                  "再起動後に反映されます。",
 
+                                                 "L+十字キー下+STARTで画面\n"
+                                                 "録画の開始/停止ができます。\n\n"
+                                                 "動画はSDカード直下のvideo\n"
+                                                 "フォルダに保存されます。\n"
+                                                 "録画中は上画面右上に小さい\n"
+                                                 "赤マークが出ます(動画には\n"
+                                                 "入りません)。音声なし。",
+
                                                 // Should always be the last 2 entries
                                                 "チェインローダーの\n"
                                                 "メニューを開きます。",
@@ -1132,6 +1145,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true, .bit = HIDEHEALTHANDSAFETY },
         { .visible = true, .bit = AUTODELETEUPDATE },
         { .visible = true, .bit = BLOCKUPDATENOTIFY },
+        { .visible = true, .bit = ENABLECAPTURE },
         { .visible = true, .bit = -1 },
         { .visible = true, .bit = -1 },
     };

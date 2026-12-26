@@ -36,7 +36,7 @@
 
 #define CONFIG_FILE         "設定.ini"
 #define CONFIG_FILE_LEGACY  "config.ini"
-#define LUMAPLUS_VERSION    "1.3.0"
+#define LUMAPLUS_VERSION    "1.4.0"
 #define CONFIG_VERSIONMAJOR 3
 #define CONFIG_VERSIONMINOR 16
 
@@ -80,6 +80,7 @@ enum singleOptions
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
     AUTODELETEUPDATE, // Luma+: bit 12
     BLOCKUPDATENOTIFY, // Luma+: bit 13
+    ENABLECAPTURE, // Luma+: bit 14
 
     NUMCONFIGURABLE = PATCHUNITINFO,
 };

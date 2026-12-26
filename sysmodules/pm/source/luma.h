@@ -37,6 +37,7 @@ enum singleOptions
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
     AUTODELETEUPDATE, // Luma+: bit 12
     BLOCKUPDATENOTIFY, // Luma+: bit 13
+    ENABLECAPTURE, // Luma+: bit 14
 };
 
 extern u32 config, multiConfig, bootConfig;
