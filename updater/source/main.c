@@ -21,6 +21,7 @@
 #include <mbedtls/sha256.h>
 #include <minizip/unzip.h>
 
+#include <dirent.h>
 #include <malloc.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -30,7 +31,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define UPDATER_VERSION "1.0.3"
+#define UPDATER_VERSION "1.0.4"
 
 // メインスレッドのスタックを拡大する(libctru既定32KBでは、
 // curl/mbedtlsやZIP展開の深い呼び出しで溢れる。v1.0.2実機クラッシュ対策)。
@@ -151,7 +152,10 @@ static bool file_exists(const char *path) {
 }
 
 static bool ensure_dir(const char *path) {
-    // sdmc:/a/b/c 形式の親から順に作る
+    // sdmc:/a/b/c 形式の親から順に作る。
+    // "sdmc:" のようなルート自体が渡されたら何もしない
+    // (以前は文字列終端の先を読んでいた)。
+    if (strcmp(path, "sdmc:") == 0 || strcmp(path, SD_ROOT) == 0) return true;
     char buf[512];
     strncpy(buf, path, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
@@ -203,6 +207,7 @@ static bool write_file_atomic(const char *dst, const void *data, size_t size) {
     FILE *out = fopen(tmp, "wb");
     if (!out) return false;
     bool ok = fwrite(data, 1, size, out) == size;
+    if (fflush(out) != 0) ok = false;
     if (fclose(out) != 0) ok = false;
     if (!ok) { unlink(tmp); return false; }
     unlink(dst);
@@ -221,6 +226,89 @@ static void read_current_version(char *out, size_t outSize) {
         if (buf[0]) strncpy(out, buf, outSize - 1);
     }
     fclose(f);
+}
+
+// SDへの書き込みを確定させる。再起動直前に呼ばないと、
+// 書き込みがキャッシュに残ったまま旧boot.firmで起動することがある。
+static void sd_commit(void) {
+    FS_Archive archive;
+    if (R_SUCCEEDED(FSUSER_OpenArchive(&archive, ARCHIVE_SDMC,
+                                       fsMakePath(PATH_EMPTY, "")))) {
+        FSUSER_ControlArchive(archive, ARCHIVE_ACTION_COMMIT_SAVE_DATA,
+                              NULL, 0, NULL, 0);
+        FSUSER_CloseArchive(archive);
+    }
+    svcSleepThread(200 * 1000 * 1000LL); // 200ms
+}
+
+// ファイルのSHA256(hex)を計算する。失敗時はfalse。
+static bool file_sha256_hex(const char *path, char hex[65], long *sizeOut) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    mbedtls_sha256_starts(&sha, 0);
+    u8 *buf = malloc(32768);
+    if (!buf) { fclose(f); mbedtls_sha256_free(&sha); return false; }
+    size_t n;
+    long total = 0;
+    while ((n = fread(buf, 1, 32768, f)) > 0) {
+        mbedtls_sha256_update(&sha, buf, n);
+        total += (long)n;
+    }
+    bool ok = !ferror(f);
+    free(buf);
+    fclose(f);
+    u8 hash[32];
+    mbedtls_sha256_finish(&sha, hash);
+    mbedtls_sha256_free(&sha);
+    if (!ok) return false;
+    for (int i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", hash[i]);
+    hex[64] = '\0';
+    if (sizeOut) *sizeOut = total;
+    return true;
+}
+
+// 誤配置フォルダ(sdmc:/LumaPlus-X.Y.Z/)を再帰削除する。
+// 旧版でトップフォルダを剥がさず展開された残骸の掃除用。
+static void remove_tree(const char *path) {
+    DIR *dir = opendir(path);
+    if (!dir) { unlink(path); return; }
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+            continue;
+        char child[640];
+        snprintf(child, sizeof(child), "%s/%s", path, ent->d_name);
+        struct stat st;
+        if (stat(child, &st) == 0 && S_ISDIR(st.st_mode))
+            remove_tree(child);
+        else
+            unlink(child);
+    }
+    closedir(dir);
+    rmdir(path);
+}
+
+static void cleanup_misplaced(void) {
+    DIR *dir = opendir(SD_ROOT);
+    if (!dir) return;
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        // LumaPlus-X.Y.Z 形式のフォルダだけを対象にする
+        int a, b, c;
+        char extra;
+        if (sscanf(ent->d_name, "LumaPlus-%d.%d.%d%c", &a, &b, &c, &extra) != 3)
+            continue;
+        char path[640];
+        snprintf(path, sizeof(path), SD_ROOT "%s", ent->d_name);
+        struct stat st;
+        if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            log_msg("誤配置フォルダを削除: %s", ent->d_name);
+            remove_tree(path);
+        }
+    }
+    closedir(dir);
 }
 
 // "1.2.0" 形式の比較。a<b:-1 a==b:0 a>b:1、不明は -1 扱い
@@ -456,8 +544,11 @@ static bool should_extract(const char *rel) {
     return true;
 }
 
-static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *firmUpdated) {
+static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *firmUpdated,
+                        char firmSha256[65], long *firmSize) {
     *firmUpdated = false;
+    firmSha256[0] = '\0';
+    *firmSize = 0;
     unzFile zip = unzOpen(zipPath);
     if (!zip) { snprintf(err, errSize, "ZIPを開けませんでした"); return false; }
     unz_global_info gi;
@@ -485,9 +576,13 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
         snprintf(progressLabel, sizeof(progressLabel), "展開中... %d / %lu",
                  done, (unsigned long)gi.number_entry);
 
-        // 先頭フォルダ(LumaPlus-X.Y.Z/)を取り除く
-        const char *rel = strchr(name, '/');
-        rel = rel ? rel + 1 : name;
+        // 先頭フォルダ(LumaPlus-X.Y.Z/)を取り除き、SDルート直下へ展開する。
+        // トップフォルダが無いZIPはそのままのパスで展開する。
+        const char *rel = name;
+        if (strncmp(name, "LumaPlus-", 9) == 0) {
+            const char *slash = strchr(name, '/');
+            if (slash) rel = slash + 1;
+        }
         bool isDir = name[0] && name[strlen(name) - 1] == '/';
         if (rel[0] && !isDir && should_extract(rel)) {
             char dst[640];
@@ -524,14 +619,30 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
             bool ok = true;
             char magic[4] = {0};
             size_t total = 0;
+            mbedtls_sha256_context firmSha;
+            if (isFirm) {
+                mbedtls_sha256_init(&firmSha);
+                mbedtls_sha256_starts(&firmSha, 0);
+            }
             while ((n = unzReadCurrentFile(zip, buf, 32768)) > 0) {
                 if (total < 4) memcpy(magic + total, buf, 4 - total < (size_t)n ? 4 - total : (size_t)n);
                 total += n;
+                if (isFirm) mbedtls_sha256_update(&firmSha, buf, n);
                 if (fwrite(buf, 1, n, out) != (size_t)n) { ok = false; break; }
             }
             if (n < 0) ok = false;
             unzCloseCurrentFile(zip);
+            if (fflush(out) != 0) ok = false;
             if (fclose(out) != 0) ok = false;
+            if (isFirm) {
+                u8 hash[32];
+                mbedtls_sha256_finish(&firmSha, hash);
+                mbedtls_sha256_free(&firmSha);
+                for (int i = 0; i < 32; i++)
+                    sprintf(firmSha256 + i * 2, "%02x", hash[i]);
+                firmSha256[64] = '\0';
+                *firmSize = (long)total;
+            }
             if (isFirm && (total < 100 * 1024 || memcmp(magic, "FIRM", 4) != 0)) ok = false;
             if (!ok) {
                 unlink(tmpDst);
@@ -581,6 +692,17 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
             return false;
         }
         unlink(SD_ROOT "boot.firm.bak");
+        // 置換後にSDルートのboot.firmを読み戻して検証する。
+        // ここで一致しなければ「更新できた」とは言わない。
+        sd_commit();
+        char checkSha[65];
+        long checkSize = 0;
+        if (!file_sha256_hex(SD_ROOT "boot.firm", checkSha, &checkSize) ||
+            checkSize != *firmSize || strcmp(checkSha, firmSha256) != 0) {
+            snprintf(err, errSize, "boot.firmの置換を確認できませんでした。再試行してください");
+            return false;
+        }
+        log_msg("boot.firm置換を確認しました (%ld KB)", checkSize / 1024);
         *firmUpdated = true;
     }
     return true;
@@ -755,8 +877,12 @@ int main(int argc, char **argv) {
             continue;
         }
         log_msg("ダウンロード完了。展開しています...");
+        cleanup_misplaced();
         bool firmUpdated = false;
-        if (!extract_zip(TMP_ZIP, err, sizeof(err), &firmUpdated)) {
+        char firmSha256[65];
+        long firmSize = 0;
+        if (!extract_zip(TMP_ZIP, err, sizeof(err), &firmUpdated,
+                         firmSha256, &firmSize)) {
             log_msg("エラー: %s", err);
             if (haveBackup && firmUpdated) {
                 if (copy_file(backupPath, SD_ROOT "boot.firm"))
@@ -772,11 +898,20 @@ int main(int argc, char **argv) {
         }
         log_msg("SD側の更新が完了しました");
 
-        // バージョン記録
+        // バージョン記録(書いた後に読み戻して確認する)
         char verBuf[64];
         snprintf(verBuf, sizeof(verBuf), "%s\n", info.version);
-        write_file_atomic(VERSION_FILE, verBuf, strlen(verBuf));
+        if (!write_file_atomic(VERSION_FILE, verBuf, strlen(verBuf)))
+            log_msg("警告: バージョン記録に失敗しました");
+        sd_commit();
+        char verifyVer[32];
+        read_current_version(verifyVer, sizeof(verifyVer));
+        if (strcmp(verifyVer, info.version) != 0)
+            log_msg("警告: バージョン記録を確認できません (%s)", verifyVer);
+        else
+            log_msg("バージョン記録を確認しました: %s", verifyVer);
         strncpy(current, info.version, sizeof(current) - 1);
+        cleanup_misplaced();
 
         set_status("本体側(CTRNAND)も更新しますか? SDなし起動用です。A: 更新する  B: しない");
         key = wait_key();
@@ -787,11 +922,16 @@ int main(int argc, char **argv) {
             else
                 log_msg("エラー: %s", err);
         }
+        sd_commit();
         log_msg("更新完了: Luma+ %s", info.version);
-        set_status("再起動すると新しいLuma+になります。A: 再起動  B: 終了");
+        log_msg("再起動してください");
+        set_status("再起動すると新しいLuma+ %s になります。A: 再起動  B: 終了",
+                   info.version);
         key = wait_key();
         if (key & KEY_A) {
+            sd_commit();
             APT_HardwareResetAsync();
+            svcSleepThread(1000 * 1000 * 1000LL);
         }
         break;
     }
