@@ -1,0 +1,138 @@
+# Luma+ Restore Script v1.0.3
+# Restore Download Play / Health and Safety from backup
+# NOTE: HS backup is the old English FBI state, NOT genuine H&S.
+set SUCCESSMSG "完了しました。再起動してください。"
+labelsel "Luma+ 復元スクリプト" "menu_*"
+
+@menu_Restore_Health_and_Safety
+ask "安全に使用するためにをバックアップから戻しますか？\n注意: バックアップは旧英語FBIの状態で、純正ではありません。"
+if find 1:/title/00040010/20020300/content/00000000.app APPPATH
+set HSDIR 1:/title/00040010/20020300/content
+elif find 1:/title/00040010/00020300/content/00000000.app APPPATH
+set HSDIR 1:/title/00040010/00020300/content
+elif find 1:/title/00040010/20020300/content/*.app APPPATH
+set HSDIR 1:/title/00040010/20020300/content
+elif find 1:/title/00040010/00020300/content/*.app APPPATH
+set HSDIR 1:/title/00040010/00020300/content
+else
+echo "エラー: 安全に使用するためにが見つかりません。"
+goto done
+end
+echo "復元先: $[APPPATH]"
+find 0:/gm9/inject/backup/HS-orig.app BAKAPP
+find 0:/gm9/inject/backup/HS-orig.tmd BAKTMD
+find $[HSDIR]/*.tmd TMDPATH
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[HSDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: 復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "安全に使用するためにの復元を確認しました。"
+echo "復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+@menu_Restore_DownloadPlay
+ask "ダウンロードプレイをバックアップから戻しますか？"
+find 0:/gm9/inject/backup/DLPlay-orig.app BAKAPP
+find 0:/gm9/inject/backup/DLPlay-orig.tmd BAKTMD
+find 1:/title/00040010/00020100/content/*.app APPPATH
+find 1:/title/00040010/00020100/content/*.tmd TMDPATH
+echo "復元先: $[APPPATH]"
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a 1:/title/00040010/00020100/content
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: 復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "ダウンロードプレイの復元を確認しました。"
+echo "復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+@menu_Restore_Both
+ask "両方をバックアップから戻しますか？\n注意: 安全に使用するためにのバックアップは旧英語FBIの状態で、純正ではありません。"
+find 0:/gm9/inject/backup/DLPlay-orig.app BAKAPP
+find 0:/gm9/inject/backup/DLPlay-orig.tmd BAKTMD
+find 1:/title/00040010/00020100/content/*.app APPPATH
+find 1:/title/00040010/00020100/content/*.tmd TMDPATH
+allow -a 1:/title/00040010/00020100/content
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+echo "ダウンロードプレイを復元しました。"
+if find 1:/title/00040010/20020300/content/00000000.app APPPATH
+set HSDIR 1:/title/00040010/20020300/content
+elif find 1:/title/00040010/00020300/content/00000000.app APPPATH
+set HSDIR 1:/title/00040010/00020300/content
+elif find 1:/title/00040010/20020300/content/*.app APPPATH
+set HSDIR 1:/title/00040010/20020300/content
+elif find 1:/title/00040010/00020300/content/*.app APPPATH
+set HSDIR 1:/title/00040010/00020300/content
+else
+echo "エラー: 安全に使用するためにが見つかりません。"
+goto done
+end
+find 0:/gm9/inject/backup/HS-orig.app BAKAPP
+find 0:/gm9/inject/backup/HS-orig.tmd BAKTMD
+find $[HSDIR]/*.tmd TMDPATH
+allow -a $[HSDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+echo "安全に使用するためにを復元しました。"
+echo "復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+@menu_Prepare_Genuine_Restore
+ask "純正の安全に使用するためにに戻す準備をしますか？\nTMDのバージョンを下げ、本体更新で純正を再ダウンロードできるようにします。"
+if find 1:/title/00040010/20020300/content/*.tmd TMDPATH
+set HSDIR 1:/title/00040010/20020300/content
+elif find 1:/title/00040010/00020300/content/*.tmd TMDPATH
+set HSDIR 1:/title/00040010/00020300/content
+else
+echo "エラー: 安全に使用するためにが見つかりません。"
+goto done
+end
+echo "対象TMD: $[TMDPATH]"
+allow -a $[HSDIR]
+fset $[TMDPATH]@1DC:2 0000
+fixcmac -o -s $[TMDPATH]
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+echo "準備完了。再起動後、Luma+設定で更新通知遮断と更新自動削除をOFFにし、本体設定から本体更新を実行してください。"
+echo "純正の安全に使用するためにが再ダウンロードされます。"
+goto done
+
+@menu_Clear_Icon_Cache_Only
+ask "HOMEのアイコンキャッシュを消しますか？\nテーマ設定は初期化されます。"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+@menu_Exit
+goto done
+
+@done
+echo "おわり。再起動してください。"
