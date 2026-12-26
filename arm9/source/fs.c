@@ -79,18 +79,15 @@ static bool sdWriteAllowed(const char *path)
 // filesystem that contradicts itself blocks writes.
 static void checkSdCard(void)
 {
-    DWORD freeClusters = 0;
-    FATFS *fs = NULL;
-
-    if (f_getfree("sdmc:", &freeClusters, &fs) != FR_OK || fs == NULL)
-    {
-        sdWriteBlocked = true;
-        sdBlockReason = "SDのファイルシステムを読めません";
-        return;
-    }
-
-    DWORD totalClusters = fs->n_fatent >= 2 ? fs->n_fatent - 2 : 0;
-    if (totalClusters == 0 || fs->csize == 0 || freeClusters > totalClusters)
+    // Luma+ 1.3.0 boot speed: do NOT call f_getfree() here. When the
+    // FSINFO free-cluster count is invalid (common after the card was
+    // used in a PC), FatFs scans the entire FAT to count free
+    // clusters, which can take seconds on a large card and delays
+    // every boot. The geometry f_mount already parsed is enough for
+    // the sanity check: a filesystem that contradicts itself still
+    // blocks writes, a healthy one boots immediately.
+    if (sdFs.fs_type == 0 || sdFs.csize == 0 || sdFs.n_fatent < 3 ||
+        sdFs.database <= sdFs.fatbase || sdFs.fsize == 0)
     {
         sdWriteBlocked = true;
         sdBlockReason = "SDの容量情報が壊れています";
