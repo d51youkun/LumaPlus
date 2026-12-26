@@ -31,7 +31,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define UPDATER_VERSION "1.0.5"
+#define UPDATER_VERSION "1.0.6"
 
 // メインスレッドのスタックを拡大する(libctru既定32KBでは、
 // curl/mbedtlsやZIP展開の深い呼び出しで溢れる。v1.0.2実機クラッシュ対策)。
@@ -455,6 +455,7 @@ typedef struct {
     char zipUrl[1024];
     char zipSha256[80];   // hex、無ければ空
     long long zipSize;
+    char firmSha256[80];  // boot.firm単体資産のhex、無ければ空
 } ReleaseInfo;
 
 static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
@@ -507,6 +508,7 @@ static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
 
         char zipUrl[1024] = "";
         char zipSha256[80] = "";
+        char firmSha256[80] = "";
         long long zipSize = 0;
         json_t *assets = json_object_get(release, "assets");
         size_t i;
@@ -515,19 +517,27 @@ static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
             const char *name = json_string_value(json_object_get(asset, "name"));
             const char *url = json_string_value(json_object_get(asset, "browser_download_url"));
             if (!name || !url) continue;
+            const char *digest = json_string_value(json_object_get(asset, "digest"));
+            // boot.firm単体資産のハッシュは、バージョン記録が最新でも
+            // 実物のboot.firmが旧版でないかの判定に使う(v1.0.6)。
+            if (strcmp(name, "boot.firm") == 0) {
+                if (digest && strncmp(digest, "sha256:", 7) == 0)
+                    strncpy(firmSha256, digest + 7, sizeof(firmSha256) - 1);
+                continue;
+            }
             size_t len = strlen(name);
             if (len < 4 || strcmp(name + len - 4, ".zip") != 0) continue;
+            if (zipUrl[0]) continue;
             strncpy(zipUrl, url, sizeof(zipUrl) - 1);
             zipSize = json_integer_value(json_object_get(asset, "size"));
-            const char *digest = json_string_value(json_object_get(asset, "digest"));
             if (digest && strncmp(digest, "sha256:", 7) == 0)
                 strncpy(zipSha256, digest + 7, sizeof(zipSha256) - 1);
-            break;
         }
         if (!zipUrl[0]) continue;
         strncpy(info->version, tag + 1, sizeof(info->version) - 1);
         strncpy(info->zipUrl, zipUrl, sizeof(info->zipUrl) - 1);
         strncpy(info->zipSha256, zipSha256, sizeof(info->zipSha256) - 1);
+        strncpy(info->firmSha256, firmSha256, sizeof(info->firmSha256) - 1);
         info->zipSize = zipSize;
     }
     json_decref(root);
@@ -924,16 +934,32 @@ int main(int argc, char **argv) {
             continue;
         }
         log_msg("最新版: Luma+ %s (%lld KB)", info.version, info.zipSize / 1024);
-        // 初代(1.0.0)またはバージョン不明(旧パックでバージョン.txtが無い)は
-        // バージョン比較で弾かず、強制的に最新版へ更新できる。
-        bool forceUpdate = strcmp(current, "1.0.0") == 0 || strcmp(current, "不明") == 0;
-        int cmp = version_cmp(current, info.version);
-        if (!forceUpdate && cmp >= 0) {
-            set_status("すでに最新です (Luma+ %s)。A: 再確認  B: 終了", current);
-            continue;
+        // バージョン記録だけでなく実物のboot.firm(SD/本体)も
+        // リリース資産のハッシュと比較する。記録が最新でも実物が
+        // 旧版なら「最新」とは判定しない(v1.0.6、洋平実機報告)。
+        bool firmMismatch = false;
+        if (info.firmSha256[0]) {
+            char hex[65];
+            long size = 0;
+            if (!file_sha256_hex(SD_ROOT "boot.firm", hex, &size) ||
+                strcmp(hex, info.firmSha256) != 0)
+                firmMismatch = true;
+            if (!ctrnand_firm_info(hex, &size) ||
+                strcmp(hex, info.firmSha256) != 0)
+                firmMismatch = true;
         }
-        if (forceUpdate)
-            log_msg("初代バージョンのため強制アップデートできます");
+        int cmp = version_cmp(current, info.version);
+        if (cmp >= 0 && firmMismatch) {
+            log_msg("バージョン記録は最新ですが、boot.firmが最新版と一致しません");
+            log_msg("最新ではありません。再インストールできます");
+        } else if (cmp >= 0) {
+            // 最新でも常時、強制再インストールできる(v1.0.6)。
+            log_msg("すでに最新です (Luma+ %s)", current);
+            set_status("すでに最新です。A: 強制再インストール  B: 終了");
+            key = wait_key();
+            if (!(key & KEY_A)) continue;
+            log_msg("強制再インストールします");
+        }
         set_status("Luma+ %s へ更新しますか?  A: 更新する  B: やめる", info.version);
         key = wait_key();
         if (!(key & KEY_A)) continue;
