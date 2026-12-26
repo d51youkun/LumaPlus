@@ -31,7 +31,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define UPDATER_VERSION "1.0.4"
+#define UPDATER_VERSION "1.0.5"
 
 // メインスレッドのスタックを拡大する(libctru既定32KBでは、
 // curl/mbedtlsやZIP展開の深い呼び出しで溢れる。v1.0.2実機クラッシュ対策)。
@@ -267,6 +267,69 @@ static bool file_sha256_hex(const char *path, char hex[65], long *sizeOut) {
     hex[64] = '\0';
     if (sizeOut) *sizeOut = total;
     return true;
+}
+
+// CTRNAND側 rw/luma/boot.firm のサイズとSHA256(hex)を取得する。
+// 無ければfalse。診断表示と更新後の読み戻し検証用。
+static bool ctrnand_firm_info(char hex[65], long *sizeOut) {
+    FS_Archive archive;
+    if (R_FAILED(FSUSER_OpenArchive(&archive, ARCHIVE_NAND_CTR_FS,
+                                    fsMakePath(PATH_EMPTY, ""))))
+        return false;
+    Handle handle;
+    Result res = FSUSER_OpenFile(&handle, archive,
+                                 fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"),
+                                 FS_OPEN_READ, 0);
+    if (R_FAILED(res)) { FSUSER_CloseArchive(archive); return false; }
+    u64 size = 0;
+    FSFILE_GetSize(handle, &size);
+    bool ok = size > 0 && size <= 8 * 1024 * 1024;
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    mbedtls_sha256_starts(&sha, 0);
+    u8 *buf = ok ? malloc(32768) : NULL;
+    if (!buf) ok = false;
+    u64 off = 0;
+    while (ok && off < size) {
+        u32 want = (u32)((size - off > 32768) ? 32768 : (size - off));
+        u32 read = 0;
+        if (R_FAILED(FSFILE_Read(handle, &read, off, buf, want)) || read != want)
+            ok = false;
+        else {
+            mbedtls_sha256_update(&sha, buf, read);
+            off += read;
+        }
+    }
+    free(buf);
+    FSFILE_Close(handle);
+    FSUSER_CloseArchive(archive);
+    u8 hash[32];
+    mbedtls_sha256_finish(&sha, hash);
+    mbedtls_sha256_free(&sha);
+    if (!ok) return false;
+    for (int i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", hash[i]);
+    hex[64] = '\0';
+    if (sizeOut) *sizeOut = (long)size;
+    return true;
+}
+
+// 診断表示: SD/CTRNAND両方のboot.firmとバージョン記録の状態。
+// 「更新したのに旧版で起動する」切り分け用。SDと本体でハッシュが
+// 違えば、どちらから起動しているかで原因が分かる。
+static void log_diagnostics(void) {
+    char hex[65];
+    long size = 0;
+    if (file_sha256_hex(SD_ROOT "boot.firm", hex, &size))
+        log_msg("診断 SD boot.firm: %ld KB (%.8s)", size / 1024, hex);
+    else
+        log_msg("診断 SD boot.firm: ありません");
+    if (ctrnand_firm_info(hex, &size))
+        log_msg("診断 本体 boot.firm: %ld KB (%.8s)", size / 1024, hex);
+    else
+        log_msg("診断 本体 boot.firm: ありません");
+    char ver[32];
+    read_current_version(ver, sizeof(ver));
+    log_msg("診断 バージョン記録: %s", ver);
 }
 
 // 誤配置フォルダ(sdmc:/LumaPlus-X.Y.Z/)を再帰削除する。
@@ -804,11 +867,24 @@ static bool update_ctrnand(char *err, size_t errSize) {
     }
     if (R_SUCCEEDED(res))
         FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"));
+    // 書き込みを確定させてから閉じる(確定しないと旧版で起動し得る)
+    FSUSER_ControlArchive(archive, ARCHIVE_ACTION_COMMIT_SAVE_DATA,
+                          NULL, 0, NULL, 0);
     FSUSER_CloseArchive(archive);
     if (R_FAILED(res)) {
         snprintf(err, errSize, "CTRNANDのboot.firm置換に失敗しました (0x%08lX)。SD側は更新済みです", res);
         return false;
     }
+    // 読み戻してSD側boot.firmとサイズ+SHA256が一致するか検証する
+    char sdHex[65], nandHex[65];
+    long sdSize = 0, nandSize = 0;
+    if (!file_sha256_hex(SD_ROOT "boot.firm", sdHex, &sdSize) ||
+        !ctrnand_firm_info(nandHex, &nandSize) ||
+        sdSize != nandSize || strcmp(sdHex, nandHex) != 0) {
+        snprintf(err, errSize, "CTRNANDのboot.firm置換を確認できませんでした。再試行してください");
+        return false;
+    }
+    log_msg("本体boot.firm置換を確認しました (%ld KB)", nandSize / 1024);
     return true;
 }
 
@@ -823,6 +899,7 @@ int main(int argc, char **argv) {
     char current[32];
     read_current_version(current, sizeof(current));
     log_msg("現在のLuma+: %s", current);
+    log_diagnostics();
 
     socBuffer = memalign(0x1000, 0x100000);
     bool netOk = socBuffer && R_SUCCEEDED(socInit(socBuffer, 0x100000));
@@ -913,16 +990,15 @@ int main(int argc, char **argv) {
         strncpy(current, info.version, sizeof(current) - 1);
         cleanup_misplaced();
 
-        set_status("本体側(CTRNAND)も更新しますか? SDなし起動用です。A: 更新する  B: しない");
-        key = wait_key();
-        if (key & KEY_A) {
-            log_msg("CTRNANDを更新中...");
-            if (update_ctrnand(err, sizeof(err)))
-                log_msg("CTRNANDの更新が完了しました");
-            else
-                log_msg("エラー: %s", err);
-        }
+        // SDと本体(CTRNAND)の両方を必ず更新する。片方だけだと、
+        // もう片方から起動したときに旧版のままになる(v1.0.4実機報告)。
+        log_msg("本体側(CTRNAND)も更新します...");
+        if (update_ctrnand(err, sizeof(err)))
+            log_msg("CTRNANDの更新が完了しました");
+        else
+            log_msg("エラー: %s", err);
         sd_commit();
+        log_diagnostics();
         log_msg("更新完了: Luma+ %s", info.version);
         log_msg("再起動してください");
         set_status("再起動すると新しいLuma+ %s になります。A: 再起動  B: 終了",
