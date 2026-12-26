@@ -60,7 +60,9 @@ bool loadSplash(void)
 
     swapFramebuffers(true);
 
-    wait(configData.splashDurationMsec);
+    // Luma+ 1.3.0 boot speed: never hold the splash longer than
+    // 500ms, whatever splash_duration_ms says (old default 3000).
+    wait(configData.splashDurationMsec > 500 ? 500 : configData.splashDurationMsec);
 
     return true;
 }
