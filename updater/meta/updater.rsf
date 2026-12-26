@@ -24,6 +24,7 @@ AccessControlInfo:
    - CategorySystemApplication
    - CategoryFileSystemTool
    - DirectSdmc
+   - Core
    - DirectSdmcWrite
    - CtrNandRo
    - CtrNandRw
@@ -32,6 +33,9 @@ AccessControlInfo:
   IoAccessControl:
    - FsMountNand
    - FsMountNandRoWrite
+   - FsMountCardSpi
+   - FsMountWnand
+   - FsMountTwln
   MemoryType                    : Application
   SystemMode                    : 64MB
   IdealProcessor                : 0
