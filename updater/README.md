@@ -14,7 +14,7 @@ HOMEメニューからLuma+を最新版へ更新するアプリです。
 4. 旧 `boot.firm` を `Luma+/バックアップ/` へ退避してから、ZIPの中身
    （`boot.firm`、`Luma+/` 配下、`gm9/`、`boot.3dsx`、`config/`、`cia/`）を
    SDへ展開します。`チート/` とユーザーデータは上書きしません。
-5. 本体側（CTRNAND `rw/luma/boot.firm`）も、確認のうえで更新できます
+5. 本体側（CTRNANDルート `/boot.firm`）も更新します
    （旧ファイルはSDへバックアップ）。
 6. 失敗時は旧 `boot.firm` へ戻します。再試行もできます。
 
@@ -36,6 +36,22 @@ HOMEに表示されないため、通常はSD版（`LumaPlusUpdater.cia`）を�
 devkitARM + libctru + portlibs（curl / mbedtls / jansson / minizip / citro2d）が
 必要です。`make` でNAND版CIAと `.3dsx` が生成されます。SD版CIAは
 `meta/updater-sd.rsf` を使ってmakeromで生成します。
+
+
+## フォールバック: boot.firmだけSDルートへ（v1.0.8）
+
+自動更新で表示が変わらない場合の予備方式です。起動画面で **Xボタン** を
+押すと、最新リリースの `boot.firm` 単体だけをダウンロードして
+SDルートの `sdmc:/boot.firm` を直接置換します（旧ファイルは
+`Luma+/バックアップ/` へ残します）。本体（CTRNAND）へはGodMode9で
+入れてください（手順はアプリ画面にも表示されます）。
+
+1. 電源を切り、STARTを押しながら電源ON → GodMode9を選んで起動
+   （ペイロードは `Luma+/ペイロード/GodMode9.firm`）
+2. `[0:] SDCARD` の `boot.firm` でY（コピー）
+3. `[1:] SYSNAND CTRNAND` のルートでY（貼り付け→上書き。
+   書き込みロック解除は画面の指示通り）
+4. STARTで再起動し、SELECT起動でバージョン表記を確認
 
 ## ライセンス
 
