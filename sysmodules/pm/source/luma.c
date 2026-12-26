@@ -80,6 +80,24 @@ bool isEShopLaunchPrevented(u64 titleId)
 }
 
 
+// Luma+: software-update notification block. nim (0004013000002C02) is
+// the sysmodule that contacts the update/eShop servers, downloads
+// system-update pending titles and generates the "software update"
+// notice. When the option is on, nim is never started, so the console
+// does not contact those servers at all. This is separate from the
+// eShop launch block above: that one stops the eShop app/applet, this
+// one stops the background update checker. Side effects while on:
+// eShop downloads, title seed downloads and system updates do not
+// work. Turning it off and rebooting fully restores nim.
+bool isUpdateNotifyLaunchPrevented(u64 titleId)
+{
+    if (!CONFIG(BLOCKUPDATENOTIFY))
+        return false;
+
+    u64 normalized = titleId & ~(N3DS_TID_MASK | 1ULL);
+    return normalized == 0x0004013000002C02ULL; // nim
+}
+
 // Luma+: HOME Menu icon hiding (eShop / Health & Safety).
 //
 // No code patch is applied to the HOME Menu (menu) title itself: without a
