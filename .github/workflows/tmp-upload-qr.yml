@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Upload CIA assets to v1.2.0
+      - name: Upload Updater CIA to updater-v1.0.0
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v1.2.0 tmp/LumaPlusUpdater.cia tmp/FBI-JP.cia --clobber
+        run: gh release upload updater-v1.0.0 tmp/LumaPlusUpdater.cia --clobber
