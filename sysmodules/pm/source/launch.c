@@ -123,6 +123,11 @@ static Result loadWithDependencies(Handle *outDebug, ProcessData **outProcessDat
     res = loadWithoutDependencies(outDebug, outProcessData, programHandle, programInfo, launchFlags, exheaderInfo);
     ProcessData *process = *outProcessData;
 
+    if (R_SUCCEEDED(res) && process == NULL) {
+        // Defensive: never dereference a missing process below.
+        return ESHOP_BLOCKED_RESULT;
+    }
+
     if (R_FAILED(res)) {
         if (outDebug != NULL) {
             svcCloseHandle(*outDebug);
@@ -170,9 +175,17 @@ static Result loadWithDependencies(Handle *outDebug, ProcessData **outProcessDat
         depProgramInfo.programId = dependencies[i];
         depProgramInfo.mediaType = MEDIATYPE_NAND;
 
+        process = NULL;
         res = launchTitleImpl(NULL, &process, &depProgramInfo, NULL, 0, depExheaderInfo);
         depProcs[i] = process;
-        if (R_SUCCEEDED(res)) {
+        if (R_SUCCEEDED(res) && process == NULL) {
+            // Luma+: launch was intentionally prevented (nim update-notify
+            // block / ErrDisp) and reported as success with no process.
+            // Treat the dependency as simply not loaded; dereferencing
+            // process here crashed pm (FAR 0x24) when e.g. NS depended
+            // on the blocked nim.
+            remrefcounts[i] = 0;
+        } else if (R_SUCCEEDED(res)) {
             process->flags |= PROCESSFLAG_AUTOLOADED | PROCESSFLAG_DEPENDENCIES_LOADED;
             ProcessData_Incref(process, remrefcounts[i] - 1);
             remrefcounts[i] = 0;
