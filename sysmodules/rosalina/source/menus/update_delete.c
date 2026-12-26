@@ -145,7 +145,7 @@ static void deleteSystemUpdatePending(void)
         if(pressed & KEY_A)
         {
             char msg[160];
-            sprintf(msg, "システム更新の待機データ %lu件を消します。\n更新の催促が消えます。", num);
+            sprintf(msg, "システム更新の待機データ %lu件を消します。\n更新をすすめる表示が消えます。", num);
             if(confirmDelete("システム更新の待機データ", msg))
             {
                 u32 ok = 0;

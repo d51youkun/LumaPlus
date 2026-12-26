@@ -43,9 +43,10 @@ enum singleOptions
     DISABLEARM11EXCHANDLERS,
     ENABLESAFEFIRMROSALINA,
     DISABLEESHOP, // Luma+: bit 10
+    HIDEHEALTHANDSAFETY, // Luma+: bit 11
 };
 
-#define LUMAPLUS_VERSION "1.0.0"
+#define LUMAPLUS_VERSION "1.1.0"
 
 enum multiOptions
 {
@@ -104,5 +105,6 @@ Result LumaConfig_SaveMcuConfig(void);
 void LumaConfig_SetMcuConfigFlags(u8 mask, u8 value);
 
 void LumaConfig_ConvertComboToString(char *out, u32 combo);
+void LumaConfig_ConvertComboToStringJa(char *out, u32 combo);
 Result LumaConfig_SaveSettings(void);
 void LumaConfig_RequestSaveSettings(void);

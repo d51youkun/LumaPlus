@@ -136,29 +136,29 @@ void main(int argc, char **argv, u32 magicWord)
     mcuFwVersion = ((u16)mcuFwVerHi << 16) | mcuFwVerLo;
 
     // Check if fw is older than factory. See https://www.3dbrew.org/wiki/MCU_Services#MCU_firmware_versions for a table
-    if (mcuFwVerHi < 1) error("Unsupported MCU FW version %d.%d.", (int)mcuFwVerHi, (int)mcuFwVerLo);
+    if (mcuFwVerHi < 1) error("対応していないMCU FWバージョンです: %d.%d", (int)mcuFwVerHi, (int)mcuFwVerLo);
 
     I2C_readRegBuf(I2C_DEV_MCU, 0x7F, mcuConsoleInfo, 9);
 
-    if(isInvalidLoader) error("Launched using an unsupported loader.");
+    if(isInvalidLoader) error("対応していないローダーで起動されました。");
 
     installArm9Handlers();
 
     if(memcmp(launchedPath, u"sdmc", 8) == 0)
     {
-        if(!mountSdCardPartition(true)) error("Failed to mount SD.");
+        if(!mountSdCardPartition(true)) error("SDをマウントできませんでした。");
         isSdMode = true;
     }
     else if(memcmp(launchedPath, u"nand", 8) == 0)
     {
-        if(!remountCtrNandPartition(true)) error("Failed to mount CTRNAND.");
+        if(!remountCtrNandPartition(true)) error("CTRNANDをマウントできませんでした。");
         isSdMode = false;
     }
     else if(bootType == NTR || memcmp(launchedPath, u"firm", 8) == 0)
     {
         if(mountSdCardPartition(true)) isSdMode = true;
         else if(remountCtrNandPartition(true)) isSdMode = false;
-        else error("Failed to mount SD and CTRNAND.");
+        else error("SDとCTRNANDの両方をマウントできませんでした。");
 
         if(bootType == NTR)
         {
@@ -176,7 +176,7 @@ void main(int argc, char **argv, u32 magicWord)
             mountPoint[i] = (char)launchedPath[i];
         mountPoint[i] = 0;
 
-        error("Launched from an unsupported location: %s.", mountPoint);
+        error("対応していない場所から起動されました: %s", mountPoint);
     }
 
     detectAndProcessExceptionDumps();
@@ -184,29 +184,30 @@ void main(int argc, char **argv, u32 magicWord)
     //Attempt to read the configuration file
     needConfig = readConfig() ? MODIFY_CONFIGURATION : CREATE_CONFIGURATION;
 
-    // Luma+ SD protection / config recovery warnings (English: the arm9
-    // font has no Japanese glyphs yet). Booting continues read-only.
+    // Luma+ SD protection / config recovery warnings.
+    // Booting continues read-only.
     if (bootType != FIRMLAUNCH && (sdWritesBlocked() || configRecoveredFromBackup))
     {
         initScreens();
-        u32 posY = drawString(true, 10, 10, COLOR_YELLOW, "Luma+ warning");
+        u32 posY = drawString(true, 10, 10, COLOR_YELLOW, "Luma+ 警告");
         if (sdWritesBlocked())
         {
             posY = drawFormattedString(true, 10, posY + 2 * SPACING_Y, COLOR_WHITE,
-                "SD card problem: %s.\n\n"
-                "SD writes are disabled for this boot\n"
-                "to protect your data. Back up the SD\n"
-                "card on a PC and check it for errors.", sdWriteBlockReason());
+                "SDカードの問題: %s。\n\n"
+                "データを守るため、今回の起動では\n"
+                "SDへの書き込みを止めています。\n"
+                "PCでSDのバックアップを取り、\n"
+                "エラーを確認してください。", sdWriteBlockReason());
             posY += SPACING_Y;
         }
         if (configRecoveredFromBackup)
         {
             posY = drawString(true, 10, posY + 2 * SPACING_Y, COLOR_WHITE,
-                "The settings file was damaged, so a\n"
-                "backup settings file was restored.");
+                "設定ファイルが壊れていたため、\n"
+                "バックアップから復旧しました。");
             posY += SPACING_Y;
         }
-        drawString(true, 10, posY + 2 * SPACING_Y, COLOR_WHITE, "Press any button to continue");
+        drawString(true, 10, posY + 2 * SPACING_Y, COLOR_WHITE, "どれかボタンを押してください");
         waitInput(false);
         while (HID_PAD & MENU_BUTTONS);
         wait(2000ULL);
@@ -380,7 +381,7 @@ boot:
     {
         locateEmuNand(&nandType, &emunandIndex, true);
         if(nandType == FIRMWARE_EMUNAND && (*(vu16 *)(SDMMC_BASE + REG_SDSTATUS0) & TMIO_STAT0_WRPROTECT) == 0) //Make sure the SD card isn't write protected
-            error("The SD card is locked, EmuNAND can not be used.\nPlease turn the write protection switch off.");
+            error("SDカードがロックされているため\nEmuNANDを使えません。\n書き込み防止スイッチをOFFに\nしてください。");
     }
 
     ctrNandLocation = nandType; // for CTRNAND partition
@@ -419,7 +420,7 @@ boot:
             break;
     }
 
-    if(res != 0) error("Failed to apply %u FIRM patch(es).", res);
+    if(res != 0) error("FIRMパッチ%u件の適用に失敗しました。", res);
 
     unmountPartitions();
     if(bootType != FIRMLAUNCH) deinitScreens();

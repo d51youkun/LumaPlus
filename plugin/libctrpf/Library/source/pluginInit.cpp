@@ -12,6 +12,9 @@
 #include "plgldr.h"
 #include "CTRPluginFrameworkImpl/Config.hpp"
 #include "CTRPluginFrameworkImpl/System/RomFS.hpp"
+#include <algorithm> // Luma+
+#include <cstring> // Luma+
+#include <cctype> // Luma+
 
 #define PA_PTR(addr)            (void *)((u32)(addr) | 1 << 31)
 #define REG32(addr)             (*(vu32 *)(PA_PTR(addr)))
@@ -516,6 +519,294 @@ namespace CTRPluginFramework
         for(;;);
     }
 
+
+#if CTRPF_FEATURE_ACTION_REPLAY
+    // Luma+ v1.1.0: per-game cheat folder.
+    // When the plugin starts in a game it makes sure
+    //   /チート/<game title name> <TitleID>/
+    // exists (e.g. /チート/マリオカート7 0004000000030600/), so the user
+    // can just drop a cheat txt in there. A txt inside that folder is
+    // loaded with top priority; the older locations stay as fallback.
+    // Every step is best-effort: any failure falls back to the previous
+    // behaviour and never stops the plugin.
+
+    // First line of the auto-generated template cheats.txt. A cheats.txt
+    // that still contains only the template (no [cheat] lines) is treated
+    // as "no cheat file yet" so it cannot shadow a real cheat file in
+    // one of the legacy locations.
+    static const char *kCheatTemplateMarker = "// Luma+ チートテンプレート";
+
+    // Turn an SMDH UTF-16 title into a folder-name-safe UTF-8 string:
+    // characters FAT cannot store become '_', line breaks become spaces,
+    // runs of spaces collapse, leading/trailing spaces and dots go away.
+    static std::string SanitizeTitleName(const char16_t *src, size_t maxUnits)
+    {
+        char16_t buf[64];
+        size_t n = 0;
+        for (; n < maxUnits && n < 48 && src[n]; ++n)
+        {
+            char16_t c = src[n];
+            if (c == u'\n' || c == u'\r' || c == u'\t')
+                c = u' ';
+            else if (c < 0x20 || c == 0x7F || c == u'\\' || c == u'/' || c == u':'
+                     || c == u'*' || c == u'?' || c == u'"' || c == u'<'
+                     || c == u'>' || c == u'|')
+                c = u'_';
+            buf[n] = c;
+        }
+        buf[n] = 0;
+
+        std::string out;
+        Utils::ConvertUTF16ToUTF8(out, buf);
+
+        std::string cleaned;
+        bool lastSpace = true; // also trims leading spaces
+        for (char c : out)
+        {
+            if (c == ' ')
+            {
+                if (lastSpace)
+                    continue;
+                lastSpace = true;
+            }
+            else
+                lastSpace = false;
+            cleaned += c;
+        }
+        while (!cleaned.empty() && (cleaned.back() == ' ' || cleaned.back() == '.'))
+            cleaned.pop_back();
+        return cleaned;
+    }
+
+    // Read the game's SMDH (ExeFS "icon") through the
+    // savedata-and-content archive and return its title name,
+    // Japanese first, then English, then any other language.
+    // Returns an empty string when the name cannot be obtained.
+    static std::string ReadGameTitleName(u64 titleId)
+    {
+        // SMDH: magic "SMDH", then 16 language entries at 0x08, each
+        // 0x200 bytes: short title (0x80 UTF-16), long title (0x100),
+        // publisher (0x80). Language 0 = Japanese, 1 = English.
+        static u8 smdh[0x08 + 16 * 0x200];
+        const u32 mediaTypes[3] = { MEDIATYPE_SD, MEDIATYPE_GAME_CARD, MEDIATYPE_NAND };
+        const char *iconPaths[2] = { "/icon", "icon" };
+        bool loaded = false;
+
+        for (int m = 0; m < 3 && !loaded; ++m)
+        {
+            u32 archivePath[3] = { mediaTypes[m], (u32)titleId, (u32)(titleId >> 32) };
+            FS_Path path = { PATH_BINARY, sizeof(archivePath), archivePath };
+            FS_Archive archive;
+            if (R_FAILED(FSUSER_OpenArchive(&archive, ARCHIVE_SAVEDATA_AND_CONTENT, path)))
+                continue;
+            for (int i = 0; i < 2 && !loaded; ++i)
+            {
+                Handle file;
+                if (R_FAILED(FSUSER_OpenFile(&file, archive,
+                                             fsMakePath(PATH_ASCII, iconPaths[i]),
+                                             FS_OPEN_READ, 0)))
+                    continue;
+                u32 bytesRead = 0;
+                Result res = FSFILE_Read(file, &bytesRead, 0, smdh, sizeof(smdh));
+                FSFILE_Close(file);
+                if (R_SUCCEEDED(res) && bytesRead >= 0x08 + 0x200
+                    && std::memcmp(smdh, "SMDH", 4) == 0)
+                    loaded = true;
+            }
+            FSUSER_CloseArchive(archive);
+        }
+        if (!loaded)
+            return std::string();
+
+        // Short title first (the HOME-menu name), long title as backup.
+        for (int field = 0; field < 2; ++field)
+        {
+            for (int lang = 0; lang < 16; ++lang)
+            {
+                const u8 *entry = smdh + 0x08 + lang * 0x200;
+                const char16_t *name = reinterpret_cast<const char16_t *>(
+                    entry + (field == 0 ? 0x00 : 0x80));
+                std::string cleaned = SanitizeTitleName(name, field == 0 ? 64 : 128);
+                if (!cleaned.empty())
+                    return cleaned;
+            }
+        }
+        return std::string();
+    }
+
+    // True when the file is still just our auto-generated template.
+    static bool IsTemplateOnlyFile(const std::string &path)
+    {
+        File file;
+        if (File::Open(file, path, File::READ) != File::SUCCESS || !file.IsOpen())
+            return false;
+        u64 size = file.GetSize();
+        if (size == 0 || size > 8192)
+            return false;
+        std::string content(size, '\0');
+        if (file.Read(&content[0], (u32)size) != File::SUCCESS)
+            return false;
+        file.Close();
+
+        size_t pos = 0;
+        if (content.size() >= 3
+            && static_cast<unsigned char>(content[0]) == 0xEF
+            && static_cast<unsigned char>(content[1]) == 0xBB
+            && static_cast<unsigned char>(content[2]) == 0xBF)
+            pos = 3;
+        const size_t markerLen = std::strlen(kCheatTemplateMarker);
+        if (content.compare(pos, markerLen, kCheatTemplateMarker) != 0)
+            return false;
+        // Any [cheat] / [++folder++] line means the user added real
+        // codes below the template; then it is a real cheat file.
+        for (size_t i = 0; i < content.size(); ++i)
+        {
+            if (i == 0 || content[i - 1] == '\n')
+            {
+                size_t j = i;
+                while (j < content.size() && (content[j] == ' ' || content[j] == '\t'))
+                    ++j;
+                if (j < content.size() && content[j] == '[')
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    static bool HasTxtExtension(const std::string &name)
+    {
+        if (name.size() < 4)
+            return false;
+        std::string ext = name.substr(name.size() - 4);
+        for (char &c : ext)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return ext == ".txt";
+    }
+
+    // Make sure /チート/<title name> <TitleID>/ exists and return its
+    // path (no trailing slash), or "" on failure. An existing folder
+    // whose name already ends with this TitleID is reused as-is, so
+    // renaming the folder (or a name change between versions) does not
+    // create a second folder.
+    static std::string EnsureGameCheatFolder(const std::string &tid)
+    {
+        if (!Directory::IsExists("/チート"))
+            Directory::Create("/チート");
+
+        std::string titleName = ReadGameTitleName(Process::GetTitleID());
+        std::string wanted = titleName.empty() ? tid : titleName + " " + tid;
+
+        std::vector<std::string> dirs;
+        Directory dir;
+        if (Directory::Open(dir, "/チート") == Directory::SUCCESS)
+        {
+            dir.ListDirectories(dirs);
+            dir.Close();
+        }
+        std::vector<std::string> matches;
+        for (const std::string &name : dirs)
+        {
+            if (name == tid
+                || (name.size() > tid.size() + 1
+                    && name.compare(name.size() - tid.size() - 1,
+                                    tid.size() + 1, " " + tid) == 0))
+                matches.push_back(name);
+        }
+        if (!matches.empty())
+        {
+            std::sort(matches.begin(), matches.end());
+            for (const std::string &name : matches)
+                if (name == wanted)
+                    return "/チート/" + name;
+            return "/チート/" + matches[0];
+        }
+
+        if (Directory::Create("/チート/" + wanted) == Directory::SUCCESS
+            && Directory::IsExists("/チート/" + wanted))
+            return "/チート/" + wanted;
+        // Title name may still be unusable on this card; ID-only folder.
+        if (wanted != tid
+            && Directory::Create("/チート/" + tid) == Directory::SUCCESS
+            && Directory::IsExists("/チート/" + tid))
+            return "/チート/" + tid;
+        return std::string();
+    }
+
+    // Pick the cheat txt inside the per-game folder: cheats.txt first,
+    // then any other .txt in name order. A template-only cheats.txt is
+    // skipped (reported via templateOnly) so legacy files still win.
+    static std::string PickFolderCheatFile(const std::string &folder, bool &templateOnly)
+    {
+        templateOnly = false;
+        std::vector<std::string> files;
+        Directory dir;
+        if (Directory::Open(dir, folder) != Directory::SUCCESS)
+            return std::string();
+        dir.ListFiles(files);
+        dir.Close();
+
+        std::vector<std::string> txts;
+        for (const std::string &name : files)
+            if (HasTxtExtension(name))
+                txts.push_back(name);
+        std::sort(txts.begin(), txts.end());
+
+        for (const std::string &name : txts)
+        {
+            std::string lower = name;
+            for (char &c : lower)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (lower == "cheats.txt")
+            {
+                if (IsTemplateOnlyFile(folder + "/" + name))
+                    templateOnly = true;
+                else
+                    return folder + "/" + name;
+            }
+        }
+        for (const std::string &name : txts)
+        {
+            std::string lower = name;
+            for (char &c : lower)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (lower != "cheats.txt")
+                return folder + "/" + name;
+        }
+        return std::string();
+    }
+
+    static void WriteCheatTemplate(const std::string &path)
+    {
+        std::string text =
+            "// Luma+ チートテンプレート\n"
+            "// このファイルは、ゲーム起動時に Luma+ が自動で作りました。\n"
+            "//\n"
+            "// 使い方:\n"
+            "//   このフォルダにチートのtxtファイルを入れると、\n"
+            "//   次にゲームを起動したときに最優先で読み込まれます。\n"
+            "//   この cheats.txt に直接書いてもOKです。\n"
+            "//\n"
+            "// 書き方(UTF-8で保存してください):\n"
+            "//   [チート名]\n"
+            "//   01234567 89ABCDEF\n"
+            "//\n"
+            "//   [++フォルダ名++]\n"
+            "//   [チート名]\n"
+            "//   01234567 89ABCDEF\n"
+            "//   [--]\n"
+            "//\n"
+            "// 空行でチートが区切られます。// から始まる行はコメントです。\n"
+            "// メニューでチートを作成・編集すると、このファイルに保存されます。\n";
+        File file;
+        if (File::Open(file, path, File::WRITE | File::CREATE | File::SYNC) == File::SUCCESS
+            && file.IsOpen())
+        {
+            file.Write(text.c_str(), text.size());
+            file.Close();
+        }
+    }
+#endif
+
     // Initialize most subsystem / Global variables
     void    Initialize(void)
     {
@@ -524,27 +815,42 @@ namespace CTRPluginFramework
     #if CTRPF_FEATURE_ACTION_REPLAY
         // Luma+: cheat txt lookup order (first existing file wins, and
         // edits are saved back to that same file):
-        //   1. /チート/<TitleID>.txt   (Luma+ Japanese folder)
-        //   2. /cheats/<TitleID>.txt   (legacy)
-        //   3. cheats.txt in the working directory
+        //   1. /チート/<game title name> <TitleID>/cheats.txt
+        //      (or any other .txt in that per-game folder; the folder
+        //      is created automatically when the plugin starts)
+        //   2. /チート/<TitleID>.txt   (Luma+ Japanese folder)
+        //   3. /cheats/<TitleID>.txt   (legacy)
+        //   4. cheats.txt in the working directory
         //      (ActionReplay/<TitleID>/cheats.txt for a default plugin)
-        // Previously (3) won over (2), so a leftover
-        // /luma/plugins/ActionReplay/<TitleID>/cheats.txt silently
-        // shadowed /cheats/<TitleID>.txt. The Japanese folder now wins
-        // over both. If none exists, new codes go to
-        // /チート/<TitleID>.txt and that folder is created so the user
-        // can find where to put cheat files.
+        // If none exists, a template cheats.txt is placed in the
+        // per-game folder and new codes are saved there. The template
+        // is only written when no cheat file exists anywhere, and a
+        // template-only cheats.txt never shadows a legacy cheat file.
         {
             const std::string tid = Utils::Format("%016llX", Process::GetTitleID());
             const std::string jpPath = "/チート/" + tid + ".txt";
             const std::string legacyPath = "/cheats/" + tid + ".txt";
 
-            if (File::Exists(jpPath))
+            const std::string gameFolder = EnsureGameCheatFolder(tid);
+            bool templateOnly = false;
+            std::string folderFile;
+            if (!gameFolder.empty())
+                folderFile = PickFolderCheatFile(gameFolder, templateOnly);
+
+            if (!folderFile.empty())
+                Preferences::CheatsFile = folderFile;
+            else if (File::Exists(jpPath))
                 Preferences::CheatsFile = jpPath;
             else if (File::Exists(legacyPath))
                 Preferences::CheatsFile = legacyPath;
             else if (File::Exists("cheats.txt"))
                 Preferences::CheatsFile = "cheats.txt";
+            else if (!gameFolder.empty())
+            {
+                Preferences::CheatsFile = gameFolder + "/cheats.txt";
+                if (!templateOnly)
+                    WriteCheatTemplate(Preferences::CheatsFile);
+            }
             else
             {
                 if (!Directory::IsExists("/チート"))

@@ -39,13 +39,13 @@ static QtmCalibrationData lastQtmCal = {0};
 static bool qtmCalRead = false;
 
 Menu N3DSMenu = {
-    "New 3DS menu",
+    "New 3DSメニュー",
     {
-        { "Enable L2 cache", METHOD, .method = &N3DSMenu_EnableDisableL2Cache },
+        { "L2キャッシュを有効化", METHOD, .method = &N3DSMenu_EnableDisableL2Cache },
         { clkRateBuf, METHOD, .method = &N3DSMenu_ChangeClockRate },
-        { "Temporarily disable Super-Stable 3D", METHOD, .method = &N3DSMenu_ToggleSs3d, .visibility = &N3DSMenu_CheckNotN2dsXl },
-        { "Test parallax barrier positions", METHOD, .method = &N3DSMenu_TestBarrierPositions, .visibility = &N3DSMenu_CheckNotN2dsXl },
-        { "Super-Stable 3D calibration", METHOD, .method = &N3DSMenu_Ss3dCalibration, .visibility = &N3DSMenu_CheckNotN2dsXl },
+        { "Super-Stable 3Dを一時的に無効化", METHOD, .method = &N3DSMenu_ToggleSs3d, .visibility = &N3DSMenu_CheckNotN2dsXl },
+        { "視差バリア位置のテスト", METHOD, .method = &N3DSMenu_TestBarrierPositions, .visibility = &N3DSMenu_CheckNotN2dsXl },
+        { "Super-Stable 3Dの調整", METHOD, .method = &N3DSMenu_Ss3dCalibration, .visibility = &N3DSMenu_CheckNotN2dsXl },
         {},
     }
 };
@@ -66,8 +66,8 @@ void N3DSMenu_UpdateStatus(void)
     svcGetSystemInfo(&higherClkRate, 0x10001, 1);
     svcGetSystemInfo(&L2CacheEnabled, 0x10001, 2);
 
-    N3DSMenu.items[0].title = L2CacheEnabled ? "Disable L2 cache" : "Enable L2 cache";
-    sprintf(clkRateBuf, "Set clock rate to %luMHz", clkRate != 268 ? 268 : (u32)higherClkRate);
+    N3DSMenu.items[0].title = L2CacheEnabled ? "L2キャッシュを無効化" : "L2キャッシュを有効化";
+    sprintf(clkRateBuf, "クロック速度を%luMHzに設定", clkRate != 268 ? 268 : (u32)higherClkRate);
 
     if (N3DSMenu_CheckNotN2dsXl())
     {
@@ -84,9 +84,9 @@ void N3DSMenu_UpdateStatus(void)
         MenuItem *item = &N3DSMenu.items[2];
 
         if (lastUpdatedQtmStatus == QTM_STATUS_ENABLED)
-            item->title = "Temporarily disable Super-Stable 3D";
+            item->title = "Super-Stable 3Dを一時的に無効化";
         else
-            item->title = "Temporarily enable Super-Stable 3D";
+            item->title = "Super-Stable 3Dを一時的に有効化";
     }
 }
 
@@ -140,13 +140,13 @@ void N3DSMenu_TestBarrierPositions(void)
     {
         Draw_Lock();
 
-        Draw_DrawString(10, 10, COLOR_TITLE, "New 3DS menu");
-        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, "Use left/right to adjust the barrier's position.\n\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Each position corresponds to 5.2mm horizontal eye\nmovement (assuming ideal viewing conditions).\n\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Once you figure out the ideal central position, you\ncan then use it in the calibration submenu.\n\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Auto-barrier adjustment behavior is restored on\nexit.\n\n");
+        Draw_DrawString(10, 10, COLOR_TITLE, "New 3DSメニュー");
+        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, "左右キーでバリアの位置を調整します。\n\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "各位置は目の水平移動5.2mmに相当します\n(理想的な視聴条件の場合)。\n\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "中央の理想位置が分かったら、調整画面で\nその値を使ってください。\n\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "終了するとバリアの自動調整が\n元に戻ります。\n\n");
 
-        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Barrier position: %2hhu\n", pos);
+        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "バリア位置: %2hhu\n", pos);
 
         Draw_FlushFramebuffer();
         pressed = waitInputWithTimeout(1000);
@@ -210,29 +210,29 @@ void N3DSMenu_Ss3dCalibration(void)
 
         Draw_Lock();
 
-        Draw_DrawString(10, 10, COLOR_TITLE, "New 3DS menu");
+        Draw_DrawString(10, 10, COLOR_TITLE, "New 3DSメニュー");
         u32 posY = 30;
 
         if (trackingDisabled)
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "SS3D disabled or camera in use.\nPress B to exit this menu.\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "SS3Dが無効、またはカメラ使用中です。\nBボタンでこのメニューを終了します。\n");
         else if (calReadFailed)
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "Failed to read calibration data.\nPress B to exit this menu.\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "調整データの読み込みに失敗しました。\nBボタンでこのメニューを終了します。\n");
         else
         {
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "Right/Left:  +- 1\n");
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "Up/Down:     +- 0.1\n");
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "R/L:         +- 0.01\n");
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "A:           save to system config\n");
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "Y:           reload last saved calibration\n");
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "B:           exit this menu\n\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "右/左:      +- 1\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "上/下:      +- 0.1\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "R/L:        +- 0.01\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "A:          システム設定に保存\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "Y:          保存済み調整を再読み込み\n");
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "B:          このメニューを終了\n\n");
 
             char calStr[16];
             floatToString(calStr, lastQtmCal.centerBarrierPosition, 2, true);
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Center position:          %-5s\n\n", calStr);
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "中央位置:           %-5s\n\n", calStr);
 
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Current barrier position: %-2hhu\n", currentPos);
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Current eye distance:     %-2d cm\n", (int)roundf(qtmEstimateEyeToCameraDistance(&trackingData) / 10.0f));
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Optimal eye distance:     %-2d cm\n", (int)roundf(lastQtmCal.viewingDistance / 10.0f));
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "現在のバリア位置:   %-2hhu\n", currentPos);
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "現在の目の距離:     %-2d cm\n", (int)roundf(qtmEstimateEyeToCameraDistance(&trackingData) / 10.0f));
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "最適な目の距離:     %-2d cm\n", (int)roundf(lastQtmCal.viewingDistance / 10.0f));
         }
 
         Draw_FlushFramebuffer();

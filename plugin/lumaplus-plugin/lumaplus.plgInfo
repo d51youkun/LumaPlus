@@ -2,7 +2,7 @@ Author: Luma+
 
 Version: # Plugin version (keep in sync with Sources/main.cpp)
     Major: 1
-    Minor: 0
+    Minor: 1
     Revision: 0
 
 Targets: # Low TitleId of games which are compatible with this plugin (0 for all)
@@ -15,10 +15,15 @@ Description: |
   Luma+に同梱される標準プラグインです。
   SELECTキーでメニューが開きます。
 
+  ゲーム起動時に /チート/<ゲーム名> <タイトルID>/ フォルダが
+  自動で作られます。そこにチートのtxtを入れると最優先で
+  読み込まれます。
+
   チートコードは次の順で読み込まれます。
-    1. /チート/<タイトルID>.txt
-    2. /cheats/<タイトルID>.txt
-    3. プラグインデータ内の cheats.txt
+    1. /チート/<ゲーム名> <タイトルID>/ 内のtxt
+    2. /チート/<タイトルID>.txt
+    3. /cheats/<タイトルID>.txt
+    4. プラグインデータ内の cheats.txt
 
   チートファイルはUTF-8で書いてください。
   日本語のチート名・フォルダ名がそのまま表示されます。

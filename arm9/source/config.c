@@ -76,6 +76,7 @@ static const char *singleOptionIniNamesMisc[] = {
     "disable_arm11_exception_handlers",
     "enable_safe_firm_rosalina",
     "disable_eshop",
+    "hide_health_and_safety",
 };
 
 static const char *keyNames[] = {
@@ -658,7 +659,7 @@ static size_t saveLumaIniConfigToStr(char *out)
 
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
-        (int)CONFIG(DISABLEESHOP)
+        (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY)
     );
 
     return n < 0 ? 0 : (size_t)n;
@@ -726,7 +727,7 @@ static bool writeLumaIniConfig(void)
 
     // FIXME: this is UB we should port snprintf sometime (as well as fix other tech debt)
     if (n + 1 >= sizeof(tmpIniBuffer)) {
-        error("Configuration data buffer overflow, please report this issue");
+        error("設定データのバッファが溢れました。報告してください");
         __builtin_unreachable();
     }
     if (n == 0) return false;
@@ -911,137 +912,144 @@ void writeConfig(bool isConfigOptions)
         if (isSdMode && sdWritesBlocked())
         {
             initScreens();
-            drawString(true, 10, 10, COLOR_YELLOW, "Luma+ warning");
+            drawString(true, 10, 10, COLOR_YELLOW, "Luma+ 警告");
             drawString(true, 10, 10 + 2 * SPACING_Y, COLOR_WHITE,
-                "Settings were not saved because SD\n"
-                "writes are disabled (SD problem).\n\n"
-                "Press any button to continue");
+                "SDカードの問題のため、設定を\n"
+                "保存できませんでした。\n"
+                "SDへの書き込みは止めています。\n\n"
+                "どれかボタンを押してください");
             waitInput(false);
         }
         else
-            error("Error writing the configuration file");
+            error("設定ファイルを書き込めませんでした");
     }
 }
 
 void configMenu(bool oldPinStatus, u32 oldPinMode)
 {
-    static const char *multiOptionsText[]  = { "Default EmuNAND: 1( ) 2( ) 3( ) 4( )",
-                                               "Screen brightness: 4( ) 3( ) 2( ) 1( )",
-                                               "Splash: Off( ) Before( ) After( ) payloads",
-                                               "PIN lock: Off( ) 4( ) 6( ) 8( ) digits",
-                                               "New 3DS CPU: Off( ) Clock( ) L2( ) Clock+L2( )",
-                                               "Hbmenu autoboot: Off( ) 3DS( ) DSi( )",
+    static const char *multiOptionsText[]  = { "既定のEmuNAND: 1( ) 2( ) 3( ) 4( )",
+                                               "画面の明るさ: 4( ) 3( ) 2( ) 1( )",
+                                               "起動画面: オフ( ) 前( ) 後( )",
+                                               "PINロック: オフ( ) 4( ) 6( ) 8( ) 桁",
+                                               "New 3DS CPU: オフ( ) クロック( ) L2( ) 両方( )",
+                                               "自動起動: オフ( ) 3DS( ) DSi( )",
                                              };
 
-    static const char *singleOptionsText[] = { "( ) Autoboot EmuNAND",
-                                               "( ) Enable loading external FIRMs and modules",
-                                               "( ) Enable game patching",
-                                               "( ) Redirect app. syscore threads to core2",
-                                               "( ) Show NAND or user string in System Settings",
-                                               "( ) Show GBA boot screen in patched AGB_FIRM",
-                                               "( ) Disable eShop (eShop / mint)",
+    static const char *singleOptionsText[] = { "( ) EmuNANDを自動起動",
+                                               "( ) 外部FIRMとモジュールを読み込む",
+                                               "( ) ゲームパッチを有効化",
+                                               "( ) アプリのスレッドをコア2へ振り分け",
+                                               "( ) 本体設定にNAND名を表示",
+                                               "( ) GBA起動画面を表示",
+                                               "( ) eショップを無効化 (eShop / mint)",
+                                               "( ) 「安全に使用するために」を非表示",
 
                                                // Should always be the last 2 entries
-                                               "\nBoot chainloader",
-                                               "Save and exit"
+                                               "\nチェインローダーを起動",
+                                               "保存して終了"
                                              };
 
-    static const char *optionsDescription[]  = { "Select the default EmuNAND.\n\n"
-                                                 "It will be booted when no directional\n"
-                                                 "pad buttons are pressed (Up/Right/Down\n"
-                                                 "/Left equal EmuNANDs 1/2/3/4).",
+    static const char *optionsDescription[]  = { "既定のEmuNANDを選びます。\n\n"
+                                                 "十字キーを押さずに起動した\n"
+                                                 "ときに使われます。\n"
+                                                 "(上/右/下/左 = 1/2/3/4)",
 
-                                                 "Select the screen brightness.",
+                                                 "画面の明るさを選びます。",
 
-                                                 "Enable splash screen support.\n\n"
-                                                 "\t* 'Before payloads' displays it\n"
-                                                 "before booting payloads\n"
-                                                 "(intended for splashes that display\n"
-                                                 "button hints).\n\n"
-                                                 "\t* 'After payloads' displays it\n"
-                                                 "afterwards.\n\n"
-                                                 "Edit the duration in config.ini (3s\n"
-                                                 "default).",
+                                                 "起動画面の表示を有効に\n"
+                                                 "します。\n\n"
+                                                 "「前」はペイロード起動前に、\n"
+                                                 "「後」はその後に表示します。\n\n"
+                                                 "表示時間は設定ファイルで\n"
+                                                 "変更できます(既定3秒)。",
 
-                                                 "Activate a PIN lock.\n\n"
-                                                 "The PIN will be asked each time\n"
-                                                 "Luma+ boots.\n\n"
-                                                 "4, 6 or 8 digits can be selected.\n\n"
-                                                 "The ABXY buttons and the directional\n"
-                                                 "pad buttons can be used as keys.\n\n"
-                                                 "A message can also be displayed\n"
-                                                 "(refer to the wiki for instructions).",
+                                                 "PINロックを有効にします。\n\n"
+                                                 "起動のたびにPIN入力が\n"
+                                                 "必要になります。\n"
+                                                 "桁数は4・6・8から選べます。\n"
+                                                 "ABXYと十字キーが使えます。",
 
-                                                 "Select the New 3DS CPU mode.\n\n"
-                                                 "This won't apply to\n"
-                                                 "New 3DS exclusive/enhanced games.\n\n"
-                                                 "'Clock+L2' can cause issues with some\n"
-                                                 "games.",
+                                                 "New 3DSのCPUモードを\n"
+                                                 "選びます。\n\n"
+                                                 "New 3DS専用・対応ゲームには\n"
+                                                 "適用されません。\n"
+                                                 "「両方」(クロック+L2)は一部\n"
+                                                 "のゲームで不具合が出る\n"
+                                                 "ことがあります。",
 
-                                                 "Enable autobooting into homebrew menu,\n"
-                                                 "either into 3DS or DSi mode.\n\n"
-                                                 "Autobooting into a gamecard title is\n"
-                                                 "not supported.\n\n"
-                                                 "Refer to the \"autoboot\" section in the\n"
-                                                 "configuration file to configure\n"
-                                                 "this feature.",
+                                                 "ホームブリュー メニューを\n"
+                                                 "自動起動します。\n"
+                                                 "3DSモードかDSiモードを\n"
+                                                 "選べます。\n\n"
+                                                 "ゲームカードの自動起動は\n"
+                                                 "できません。詳しくは設定\n"
+                                                 "ファイルのautoboot項目を\n"
+                                                 "見てください。",
 
-                                                 "If enabled, an EmuNAND\n"
-                                                 "will be launched on boot.\n\n"
-                                                 "Otherwise, SysNAND will.\n\n"
-                                                 "Hold L on boot to switch NAND.\n\n"
-                                                 "To use a different EmuNAND from the\n"
-                                                 "default, hold a directional pad button\n"
-                                                 "(Up/Right/Down/Left equal EmuNANDs\n"
-                                                 "1/2/3/4).",
+                                                 "有効にすると起動時に\n"
+                                                 "EmuNANDを起動します。\n"
+                                                 "無効ならSysNANDです。\n\n"
+                                                 "Lボタンを押しながら起動で\n"
+                                                 "切り替えられます。十字キー\n"
+                                                 "で別のEmuNANDも選べます\n"
+                                                 "(上/右/下/左 = 1/2/3/4)。",
 
-                                                 "Enable loading external FIRMs and\n"
-                                                 "system modules.\n\n"
-                                                 "This isn't needed in most cases.\n\n"
-                                                 "Refer to the wiki for instructions.",
+                                                 "外部のFIRMとシステム\n"
+                                                 "モジュールの読み込みを\n"
+                                                 "有効にします。\n\n"
+                                                 "通常は必要ありません。",
 
-                                                 "Enable overriding the region and\n"
-                                                 "language configuration and the usage\n"
-                                                 "of patched code binaries, exHeaders,\n"
-                                                 "IPS code patches and LayeredFS\n"
-                                                 "for specific games.\n\n"
-                                                 "Also makes certain DLCs for out-of-\n"
-                                                 "region games work.\n\n"
-                                                 "Refer to the wiki for instructions.",
+                                                 "リージョンと言語の上書き、\n"
+                                                 "コード・exHeader・IPSパッチ、\n"
+                                                 "LayeredFSを有効にします。\n\n"
+                                                 "他リージョン向けDLCが\n"
+                                                 "動くこともあります。",
 
-                                                 "Redirect app. threads that would spawn\n"
-                                                 "on core1, to core2 (which is an extra\n"
-                                                 "CPU core for applications that usually\n"
-                                                 "remains unused).\n\n"
-                                                 "This improves the performance of very\n"
-                                                 "demanding games (like Pok\x82mon US/UM)\n" // CP437
-                                                 "by about 10%. Can break some games\n"
-                                                 "and other applications.\n",
+                                                 "アプリのスレッドをコア1から\n"
+                                                 "コア2へ振り分けます。\n\n"
+                                                 "重いゲームが約10%速くなる\n"
+                                                 "ことがありますが、壊れる\n"
+                                                 "ゲームもあります。",
 
-                                                 "Enable showing the current NAND:\n\n"
-                                                 "\t* Sys  = SysNAND\n"
-                                                 "\t* Emu  = EmuNAND 1\n"
-                                                 "\t* EmuX = EmuNAND X\n\n"
-                                                 "or a user-defined custom string in\n"
-                                                 "System Settings.\n\n"
-                                                 "Refer to the wiki for instructions.",
+                                                 "本体設定のバージョン表示に\n"
+                                                 "現在のNAND名を表示します。\n\n"
+                                                 "Sys  = SysNAND\n"
+                                                 "Emu  = EmuNAND 1\n"
+                                                 "EmuX = EmuNAND X\n\n"
+                                                 "任意の文字列も設定できます。",
 
-                                                 "Enable showing the GBA boot screen\n"
-                                                 "when booting GBA games.",
+                                                 "GBAゲーム起動時に\n"
+                                                 "GBAの起動画面を表示します。",
 
-                                                 "Block launching the eShop app and\n"
-                                                 "the mint applet (all regions).\n\n"
-                                                 "The HOME Menu icon stays, but it\n"
-                                                 "will not start. In-game shop and\n"
-                                                 "DLC purchase screens are blocked\n"
-                                                 "too. Applies after a reboot.",
+                                                 "eショップ本体とmint\n"
+                                                 "アプレットの起動を止め、\n"
+                                                 "HOMEのアイコンも非表示に\n"
+                                                 "します(全リージョン)。\n\n"
+                                                 "ゲーム内のショップやDLC\n"
+                                                 "購入画面も止まります。\n"
+                                                 "再起動後に反映されます。\n"
+                                                 "オフに戻して再起動すると\n"
+                                                 "元に戻ります。",
+
+                                                 "「安全に使用するために」の\n"
+                                                 "アイコンをHOMEから非表示\n"
+                                                 "にします(全リージョン)。\n\n"
+                                                 "消すのではなく非表示に\n"
+                                                 "するだけです。注入された\n"
+                                                 "FBIなども見えなくなります。\n"
+                                                 "起動自体は止めません。\n"
+                                                 "再起動後に反映され、オフに\n"
+                                                 "戻して再起動すると元に\n"
+                                                 "戻ります。",
 
                                                 // Should always be the last 2 entries
-                                                "Boot to the Luma+ chainloader menu.",
+                                                "チェインローダーの\n"
+                                                "メニューを開きます。",
 
-                                                 "Save the changes and exit. To discard\n"
-                                                 "any changes press the POWER button.\n"
-                                                 "Use START as a shortcut to this entry."
+                                                 "変更を保存して終了します。\n"
+                                                 "破棄する場合は電源ボタンを\n"
+                                                 "押してください。\n"
+                                                 "STARTボタンでも保存できます。"
                                                };
 
     FirmwareSource nandType = FIRMWARE_SYSNAND;
@@ -1068,7 +1076,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
     };
 
     // Luma+: menu index -> config bit mapping is explicit, because the
-    // eShop option lives at bit 10 (DISABLEESHOP), not at its menu index.
+    // Luma+ options live at bits 10/11, not at their menu indexes.
     // -1 = action entries (chainloader / save), not config bits.
     struct singleOption {
         u32 posY;
@@ -1083,6 +1091,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true, .bit = PATCHVERSTRING },
         { .visible = true, .bit = SHOWGBABOOT },
         { .visible = true, .bit = DISABLEESHOP },
+        { .visible = true, .bit = HIDEHEALTHANDSAFETY },
         { .visible = true, .bit = -1 },
         { .visible = true, .bit = -1 },
     };
@@ -1100,8 +1109,16 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
     {
         //Detect the positions where the "x" should go
         u32 optionNum = 0;
-        for(u32 j = 0; optionNum < 4 && j < strlen(multiOptionsText[i]); j++)
-            if(multiOptionsText[i][j] == '(') multiOptions[i].posXs[optionNum++] = j + 1;
+        // Luma+: posXs are in 6px cells, not bytes (Japanese = 2 cells)
+        for(u32 j = 0, cell = 0; optionNum < 4 && multiOptionsText[i][j] != 0; )
+        {
+            u8 c = (u8)multiOptionsText[i][j];
+            if(c == '(') multiOptions[i].posXs[optionNum++] = cell + 1;
+            if(c >= 0xF0) { j += 4; cell += 2; }
+            else if(c >= 0xE0) { j += 3; cell += 2; }
+            else if(c >= 0xC0) { j += 2; cell += 2; }
+            else { j += 1; cell += 1; }
+        }
         while(optionNum < 4) multiOptions[i].posXs[optionNum++] = 0;
 
         multiOptions[i].enabled = MULTICONFIG(i);
@@ -1117,8 +1134,8 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                        "FIRM1" };
 
     drawString(true, 10, 10, COLOR_TITLE, CONFIG_TITLE);
-    drawString(true, 10, 10 + SPACING_Y, COLOR_TITLE, "Use the DPAD and A to change settings");
-    drawFormattedString(false, 10, SCREEN_HEIGHT - 2 * SPACING_Y, COLOR_YELLOW, "Booted from %s via %s", isSdMode ? "SD" : "CTRNAND", bootTypes[(u32)bootType]);
+    drawString(true, 10, 10 + SPACING_Y, COLOR_TITLE, "十字キーとAボタンで設定を変更");
+    drawFormattedString(false, 10, SCREEN_HEIGHT - 2 * SPACING_Y, COLOR_YELLOW, "起動元: %s (%s)", isSdMode ? "SD" : "CTRNAND", bootTypes[(u32)bootType]);
 
     //Character to display a selected option
     char selected = 'x';
@@ -1305,7 +1322,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         bool pinDeleted = fileDelete(PIN_FILE);
         if (isSdMode) pinDeleted = fileDelete("/luma/" PIN_FILE) || pinDeleted;
         if(!pinDeleted && !sdWritesBlocked())
-            error("Unable to delete PIN file");
+            error("PINファイルを削除できませんでした");
     }
 
     while(HID_PAD & PIN_BUTTONS);

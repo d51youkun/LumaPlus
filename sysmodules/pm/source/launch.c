@@ -212,6 +212,11 @@ static Result launchTitleImpl(Handle *debug, ProcessData **outProcessData, const
         return 0;
     }
 
+    // Luma+: before HOME Menu starts, sync eShop / Health & Safety icon
+    // visibility in its icon cache. No-op for other titles, and it never
+    // fails the launch (see luma.c).
+    syncHomeIconVisibility(programInfo->programId);
+
     if (launchFlags & PMLAUNCHFLAG_NORMAL_APPLICATION) {
         launchFlags |= PMLAUNCHFLAG_LOAD_DEPENDENCIES;
     } else {

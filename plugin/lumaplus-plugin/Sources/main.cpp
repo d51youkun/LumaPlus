@@ -83,15 +83,20 @@ namespace CTRPluginFramework
 
     int main(void)
     {
-        // Version must match lumaplus.plgInfo (1.0.0).
+        // Version must match lumaplus.plgInfo (1.1.0).
         PluginMenu *menu = new PluginMenu(
-            "アクションリプレイ", 1, 0, 0,
-            "Luma+ 標準プラグイン 1.0.0\n"
+            "アクションリプレイ", 1, 1, 0,
+            "Luma+ 標準プラグイン 1.1.0\n"
+            "\n"
+            "ゲーム起動時に /チート/<ゲーム名> <タイトルID>/ フォルダが\n"
+            "自動で作られます。そこにチートのtxtを入れると\n"
+            "最優先で読み込まれます。\n"
             "\n"
             "チートコードは次の順で読み込まれます。\n"
-            "1. /チート/<タイトルID>.txt\n"
-            "2. /cheats/<タイトルID>.txt\n"
-            "3. プラグインデータ内の cheats.txt\n"
+            "1. /チート/<ゲーム名> <タイトルID>/ 内のtxt\n"
+            "2. /チート/<タイトルID>.txt\n"
+            "3. /cheats/<タイトルID>.txt\n"
+            "4. プラグインデータ内の cheats.txt\n"
             "\n"
             "チートファイルはUTF-8で書いてください。\n"
             "日本語のチート名・フォルダ名が使えます。\n"

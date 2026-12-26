@@ -35,26 +35,26 @@
 #include "luminance.h"
 
 static Menu audioRoutingMenu = {
-    "Audio routing menu",
+    "音声の出力先",
     {
-        { "Auto (default)", METHOD, .method = &SysConfigMenu_SetAudioRoutingAuto },
-        { "Force headphones (reapply on HP ins./rem.)", METHOD, .method = &SysConfigMenu_SetAudioRoutingHeadphones },
-        { "Force speakers (reapply on HP ins./rem.)", METHOD, .method = &SysConfigMenu_SetAudioRoutingSpeakers },
+        { "自動 (既定)", METHOD, .method = &SysConfigMenu_SetAudioRoutingAuto },
+        { "ヘッドホン固定 (出し入れで再適用)", METHOD, .method = &SysConfigMenu_SetAudioRoutingHeadphones },
+        { "スピーカー固定 (出し入れで再適用)", METHOD, .method = &SysConfigMenu_SetAudioRoutingSpeakers },
         {},
     }
 };
 
 Menu sysconfigMenu = {
-    "System configuration menu",
+    "システム設定",
     {
-        { "Set volume slider override...", METHOD, .method=&SysConfigMenu_AdjustVolume},
-        { "Control Wireless connection", METHOD, .method = &SysConfigMenu_ControlWifi },
-        { "Set LED master brightness override...", METHOD, .method = &SysConfigMenu_SetLedMasterBrightnessOverride },
-        { "Set audio routing...", MENU, .menu = &audioRoutingMenu },
-        { "Toggle Wireless", METHOD, .method = &SysConfigMenu_ToggleWireless },
-        { "Toggle Power Button", METHOD, .method=&SysConfigMenu_TogglePowerButton },
-        { "Toggle power to card slot", METHOD, .method=&SysConfigMenu_ToggleCardIfPower},
-        { "Change screen brightness", METHOD, .method = &SysConfigMenu_ChangeScreenBrightness },
+        { "音量スライダー上書き設定...", METHOD, .method=&SysConfigMenu_AdjustVolume},
+        { "無線接続を操作", METHOD, .method = &SysConfigMenu_ControlWifi },
+        { "LED全体の明るさ上書き設定...", METHOD, .method = &SysConfigMenu_SetLedMasterBrightnessOverride },
+        { "音声の出力先設定...", MENU, .menu = &audioRoutingMenu },
+        { "無線ON/OFF切り替え", METHOD, .method = &SysConfigMenu_ToggleWireless },
+        { "電源ボタンの有効/無効", METHOD, .method=&SysConfigMenu_TogglePowerButton },
+        { "カードスロット電源の有効/無効", METHOD, .method=&SysConfigMenu_ToggleCardIfPower},
+        { "画面の明るさを変更", METHOD, .method = &SysConfigMenu_ChangeScreenBrightness },
         {},
     }
 };
@@ -100,9 +100,9 @@ static void SysConfigMenu_SetLedMasterBrightnessOverrideValue(u8 override)
 static void SysConfigMenu_DrawOverrideStatus(u8 override)
 {
     bool enabled = PctOverride_IsEnabled(override);
-    Draw_DrawString(SYSCONFIG_COL(0), SYSCONFIG_ROW(2), COLOR_WHITE, "Override status:    ");
-    Draw_DrawString(SYSCONFIG_COL(20), SYSCONFIG_ROW(2), enabled ? COLOR_GREEN : COLOR_RED, enabled ? "ENABLED " : "DISABLED");
-    Draw_DrawFormattedString(SYSCONFIG_COL(28), SYSCONFIG_ROW(2), COLOR_WHITE, "  (%s)    ", PctOverride_HasValue(override) ? "set" : "not set");
+    Draw_DrawString(SYSCONFIG_COL(0), SYSCONFIG_ROW(2), COLOR_WHITE, "上書きの状態:       ");
+    Draw_DrawString(SYSCONFIG_COL(20), SYSCONFIG_ROW(2), enabled ? COLOR_GREEN : COLOR_RED, enabled ? "有効    " : "無効    ");
+    Draw_DrawFormattedString(SYSCONFIG_COL(28), SYSCONFIG_ROW(2), COLOR_WHITE, "  (%s)    ", PctOverride_HasValue(override) ? "設定済み" : "未設定");
 }
 
 void SysConfigMenu_SetLedMasterBrightnessOverride(void)
@@ -122,15 +122,15 @@ void SysConfigMenu_SetLedMasterBrightnessOverride(void)
         u8 curPct = PctOverride_HasValue(override) ? PctOverride_GetPercentage(override) : 100;
 
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
         SysConfigMenu_DrawOverrideStatus(override);
-        Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(3), COLOR_WHITE, "Override value:     %u%%  ", curPct);
+        Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(3), COLOR_WHITE, "上書きの値:         %u%%  ", curPct);
         Draw_DrawString(SYSCONFIG_COL(0), SYSCONFIG_ROW(5), COLOR_WHITE,
-            "Press A to toggle override.\n"
-            "Press Right/Left to +/- the value by 10 points.\n"
-            "Press Up/Down to +/- the value by 1 point.\n"
-            "Press X to clear or refresh the override.\n"
-            "Press B to go back.\n"
+            "Aで上書きを切り替え。\n"
+            "左右で値を10ずつ増減。\n"
+            "上下で値を1ずつ増減。\n"
+            "Xで上書きを消去/更新。\n"
+            "Bで戻る。\n"
         );
         Draw_FlushFramebuffer();
         Draw_Unlock();
@@ -275,22 +275,22 @@ void SysConfigMenu_ToggleWireless(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
-        Draw_DrawString(10, 30, COLOR_WHITE, "Press A to toggle, press B to go back.");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
+        Draw_DrawString(10, 30, COLOR_WHITE, "Aで切り替え、Bで戻る。");
 
         u8 wireless = (*(vu8 *)((0x10140000 | (1u << 31)) + 0x180));
 
         if(nwmRunning)
         {
-            Draw_DrawString(10, 50, COLOR_WHITE, "Current status:");
-            Draw_DrawString(100, 50, (wireless ? COLOR_GREEN : COLOR_RED), (wireless ? " ON " : " OFF"));
+            Draw_DrawString(10, 50, COLOR_WHITE, "現在の状態:");
+            Draw_DrawString(100, 50, (wireless ? COLOR_GREEN : COLOR_RED), (wireless ? " 有効 " : " 無効 "));
         }
         else
         {
-            Draw_DrawString(10, 50, COLOR_RED, "NWM isn't running.");
-            Draw_DrawString(10, 60, COLOR_RED, "If you're currently on Test Menu,");
-            Draw_DrawString(10, 70, COLOR_RED, "exit then press R+RIGHT to toggle the WiFi.");
-            Draw_DrawString(10, 80, COLOR_RED, "Otherwise, simply exit and wait a few seconds.");
+            Draw_DrawString(10, 50, COLOR_RED, "NWMが動いていません。");
+            Draw_DrawString(10, 60, COLOR_RED, "テストメニュー中なら、");
+            Draw_DrawString(10, 70, COLOR_RED, "終了してR+右でWiFiを切り替えてください。");
+            Draw_DrawString(10, 80, COLOR_RED, "そうでなければ終了して数秒待ってください。");
         }
 
         Draw_FlushFramebuffer();
@@ -316,12 +316,12 @@ void SysConfigMenu_UpdateStatus(bool control)
 
     if(control)
     {
-        item->title = "Control Wireless connection";
+        item->title = "無線接続を操作";
         item->method = &SysConfigMenu_ControlWifi;
     }
     else
     {
-        item->title = "Disable forced wireless connection";
+        item->title = "強制接続を解除";
         item->method = &SysConfigMenu_DisableForcedWifiConnection;
     }
 }
@@ -362,9 +362,9 @@ static bool SysConfigMenu_ForceWifiConnection(u32 slot)
     char infoString[80] = {0};
     u32 infoStringColor = forcedConnection ? COLOR_GREEN : COLOR_RED;
     if(forcedConnection)
-        sprintf(infoString, "Succesfully forced a connection to: %s", ssid);
+        sprintf(infoString, "強制接続しました: %s", ssid);
     else
-       sprintf(infoString, "Failed to connect to slot %d", (int)slot + 1);
+       sprintf(infoString, "スロット%dへの接続に失敗", (int)slot + 1);
 
     Draw_Lock();
     Draw_ClearFramebuffer();
@@ -374,9 +374,9 @@ static bool SysConfigMenu_ForceWifiConnection(u32 slot)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
         Draw_DrawString(10, 30, infoStringColor, infoString);
-        Draw_DrawString(10, 40, COLOR_WHITE, "Press B to go back.");
+        Draw_DrawString(10, 40, COLOR_WHITE, "Bで戻る。");
 
         Draw_FlushFramebuffer();
         Draw_Unlock();
@@ -407,11 +407,11 @@ void SysConfigMenu_TogglePowerButton(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
-        Draw_DrawString(10, 30, COLOR_WHITE, "Press A to toggle, press B to go back.");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
+        Draw_DrawString(10, 30, COLOR_WHITE, "Aで切り替え、Bで戻る。");
 
-        Draw_DrawString(10, 50, COLOR_WHITE, "Current status:");
-        Draw_DrawString(100, 50, (((mcuIRQMask & 0x00000001) == 0x00000001) ? COLOR_RED : COLOR_GREEN), (((mcuIRQMask & 0x00000001) == 0x00000001) ? " DISABLED" : " ENABLED "));
+        Draw_DrawString(10, 50, COLOR_WHITE, "現在の状態:");
+        Draw_DrawString(100, 50, (((mcuIRQMask & 0x00000001) == 0x00000001) ? COLOR_RED : COLOR_GREEN), (((mcuIRQMask & 0x00000001) == 0x00000001) ? " 無効    " : " 有効    "));
 
         Draw_FlushFramebuffer();
         Draw_Unlock();
@@ -448,7 +448,7 @@ void SysConfigMenu_ControlWifi(void)
         if (R_SUCCEEDED(ACI_LoadNetworkSetting(i)))
             ACI_GetNetworkWirelessEssidSecuritySsid(ssids[i]);
         else
-            strcpy(ssids[i], "(not configured)");
+            strcpy(ssids[i], "(未設定)");
     }
     if (R_SUCCEEDED(resInit))
         acExit();
@@ -456,8 +456,8 @@ void SysConfigMenu_ControlWifi(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
-        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, "Press A to force a connection to slot, B to go back\n\n");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
+        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, "Aでスロットへ強制接続、Bで戻る\n\n");
 
         for (u32 i = 0; i < 3; i++)
         {
@@ -510,8 +510,8 @@ void SysConfigMenu_DisableForcedWifiConnection(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
-        Draw_DrawString(10, 30, COLOR_WHITE, "Forced connection successfully disabled.\nNote: auto-connection may remain broken.");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
+        Draw_DrawString(10, 30, COLOR_WHITE, "強制接続を解除しました。\n注意: 自動接続が壊れたままの場合があります。");
 
         u32 pressed = waitInputWithTimeout(1000);
         if(pressed & KEY_B)
@@ -536,11 +536,11 @@ void SysConfigMenu_ToggleCardIfPower(void)
         if (R_FAILED(res)) cardIfStatus = false;
 
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
-        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, "Press A to toggle, press B to go back.\n\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Inserting or removing a card will reset the status,\nand you'll need to reinsert the cart if you want to\nplay it.\n\n");
-        Draw_DrawString(10, posY, COLOR_WHITE, "Current status:");
-        Draw_DrawString(100, posY, !cardIfStatus ? COLOR_RED : COLOR_GREEN, !cardIfStatus ? " DISABLED" : " ENABLED ");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
+        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, "Aで切り替え、Bで戻る。\n\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "カードを出し入れすると状態がリセットされます。\n遊ぶにはカードを入れ直してください。\n\n");
+        Draw_DrawString(10, posY, COLOR_WHITE, "現在の状態:");
+        Draw_DrawString(100, posY, !cardIfStatus ? COLOR_RED : COLOR_GREEN, !cardIfStatus ? " 無効    " : " 有効    ");
 
         Draw_FlushFramebuffer();
         Draw_Unlock();
@@ -737,26 +737,26 @@ void SysConfigMenu_AdjustVolume(void)
         else if (balancePct > 0)
             sprintf(balanceStr, "R %d%%", balancePct);
         else
-            strcpy(balanceStr, "centered");
+            strcpy(balanceStr, "真ん中");
 
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "System configuration menu");
+        Draw_DrawString(10, 10, COLOR_TITLE, "システム設定");
         SysConfigMenu_DrawOverrideStatus(override);
-        Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(3), COLOR_WHITE, "   Override value:  %-10s    ", volumeStr);
-        Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(4), COLOR_WHITE, "   Stereo balance:  %-10s    ", balanceStr);
+        Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(3), COLOR_WHITE, "   上書きの値:        %-10s    ", volumeStr);
+        Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(4), COLOR_WHITE, "   ステレオバランス:  %-10s    ", balanceStr);
         for (u32 i = 0; i < 2; i++)
             Draw_DrawString(SYSCONFIG_COL(0), SYSCONFIG_ROW(3 + i), COLOR_TITLE, i == pos ? ">" : " ");
         Draw_DrawString(SYSCONFIG_COL(0), SYSCONFIG_ROW(6), COLOR_WHITE,
-            "Press Up/Down to select value.\n"
-            "Press Right/Left to +/- by 1 point.\n"
-            "Hold R to adjust by 10 points.\n\n"
-            "Press A to toggle override.\n"
-            "Press X to clear or refresh volume.\n"
-            "Press Y to center stereo balance.\n"
-            "Press B to go back.\n"
+            "上下で値を選択。\n"
+            "左右で1ずつ増減。\n"
+            "R長押しで10ずつ増減。\n\n"
+            "Aで上書きを切り替え。\n"
+            "Xで音量を消去/更新。\n"
+            "Yでステレオバランスを真ん中に。\n"
+            "Bで戻る。\n"
         );
         if (R_FAILED(res))
-            Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(15), COLOR_RED, "Failed: 0x%08lX", res);
+            Draw_DrawFormattedString(SYSCONFIG_COL(0), SYSCONFIG_ROW(15), COLOR_RED, "失敗: 0x%08lX", res);
         else
             Draw_DrawString(SYSCONFIG_COL(0), SYSCONFIG_ROW(15), COLOR_WHITE, "                  ");
         Draw_FlushFramebuffer();
@@ -851,23 +851,23 @@ void SysConfigMenu_ChangeScreenBrightness(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "Screen brightness");
+        Draw_DrawString(10, 10, COLOR_TITLE, "画面の明るさ");
         u32 posY = 30;
         posY = Draw_DrawFormattedString(
             10,
             posY,
             COLOR_WHITE,
-            "Current luminance: %lu (min. %lu, max. %lu)\n\n",
+            "現在の明るさ: %lu (最小 %lu、最大 %lu)\n\n",
             luminance,
             minLum,
             maxLum
         );
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Controls: Up/Down for +-1, Right/Left for +-10.\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Press A to start, B to exit.\n\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "操作: 上下で+-1、左右で+-10。\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Aで開始、Bで終了。\n\n");
 
-        posY = Draw_DrawString(10, posY, COLOR_RED, "WARNING: \n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "  * value will be limited by calibration.\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "  * bottom framebuffer will be restored until\nyou exit.");
+        posY = Draw_DrawString(10, posY, COLOR_RED, "警告: \n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "  * 値は調整範囲で制限されます。\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "  * 下画面は終了するまで元の表示に戻ります。");
         Draw_FlushFramebuffer();
         Draw_Unlock();
 

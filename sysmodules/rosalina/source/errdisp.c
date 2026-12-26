@@ -139,17 +139,26 @@ static int ERRF_FormatRegisterDump(char *out, const ERRF_ExceptionData *exceptio
     return (int)(out - out0);
 }
 
-static int ERRF_FormatGenericInfo(char *out, const ERRF_FatalErrInfo *info)
+static int ERRF_FormatGenericInfo(char *out, const ERRF_FatalErrInfo *info, bool isLogFile)
 {
+    // The log file keeps the original English; only the on-screen text is Japanese.
+    // Japanese labels are padded to the same 18-cell column as the English ones.
     static const char *types[] = {
         "generic", "corrupted", "card removed", "exception", "result failure", "generic (log only)", "invalid"
+    };
+    static const char *typesJp[] = {
+        "通常", "データ破損", "カード取り外し", "例外", "処理失敗", "通常 (ログのみ)", "不明"
     };
 
     static const char *exceptionTypes[] = {
         "prefetch abort", "data abort", "undefined instruction", "VFP", "invalid"
     };
+    static const char *exceptionTypesJp[] = {
+        "プリフェッチアボート", "データアボート", "未定義命令", "VFP", "不明"
+    };
 
-    const char *type = (u32)info->type > (u32)ERRF_ERRTYPE_LOG_ONLY ? types[6] : types[(u32)info->type];
+    u32 typeIndex = (u32)info->type > (u32)ERRF_ERRTYPE_LOG_ONLY ? 6 : (u32)info->type;
+    const char *type = isLogFile ? types[typeIndex] : typesJp[typeIndex];
 
     char *out0 = out;
     Handle processHandle;
@@ -157,15 +166,16 @@ static int ERRF_FormatGenericInfo(char *out, const ERRF_FatalErrInfo *info)
 
     if(info->type == ERRF_ERRTYPE_EXCEPTION)
     {
-        const char *exceptionType = (u32) info->data.exception_data.excep.type > (u32)ERRF_EXCEPTION_VFP ?
-                                    exceptionTypes[4] : exceptionTypes[(u32)info->data.exception_data.excep.type];
+        u32 exceptionIndex = (u32) info->data.exception_data.excep.type > (u32)ERRF_EXCEPTION_VFP ?
+                                    4 : (u32)info->data.exception_data.excep.type;
+        const char *exceptionType = isLogFile ? exceptionTypes[exceptionIndex] : exceptionTypesJp[exceptionIndex];
 
-        out += sprintf(out, "Error type:       exception (%s)\n", exceptionType);
+        out += sprintf(out, isLogFile ? "Error type:       exception (%s)\n" : "エラーのタイプ:   例外 (%s)\n", exceptionType);
     }
     else
-        out += sprintf(out, "Error type:       %s\n", type);
+        out += sprintf(out, isLogFile ? "Error type:       %s\n" : "エラーのタイプ:   %s\n", type);
 
-    out += sprintf(out, "\nProcess ID:       %lu\n", info->procId);
+    out += sprintf(out, isLogFile ? "\nProcess ID:       %lu\n" : "\nプロセスID:       %lu\n", info->procId);
 
     res = svcOpenProcess(&processHandle, info->procId);
     if(R_SUCCEEDED(res))
@@ -175,8 +185,8 @@ static int ERRF_FormatGenericInfo(char *out, const ERRF_FatalErrInfo *info)
         svcGetProcessInfo((s64 *)name, processHandle, 0x10000);
         svcGetProcessInfo((s64 *)&titleId, processHandle, 0x10001);
         svcCloseHandle(processHandle);
-        out += sprintf(out, "Process name:     %s\n", name);
-        out += sprintf(out, "Process title ID: %016llx\n", titleId);
+        out += sprintf(out, isLogFile ? "Process name:     %s\n" : "プロセス名:       %s\n", name);
+        out += sprintf(out, isLogFile ? "Process title ID: %016llx\n" : "タイトルID:       %016llx\n", titleId);
     }
 
     out += sprintf(out, "\n");
@@ -202,32 +212,33 @@ static int ERRF_FormatError(char *out, const ERRF_FatalErrInfo *info, bool isLog
     switch (info->type)
     {
         case ERRF_ERRTYPE_NAND_DAMAGED:
-            out += sprintf(out, "The NAND chip has been damaged.\n");
+            out += sprintf(out, isLogFile ? "The NAND chip has been damaged.\n" : "NANDチップが破損しています。\n");
             break;
         case ERRF_ERRTYPE_CARD_REMOVED:
         {
-            const char *medium = R_MODULE(info->resCode) == RM_SDMC ? "SD card" : "cartridge";
-            out += sprintf(out, "The %s was removed.\n", medium);
+            const char *medium = R_MODULE(info->resCode) == RM_SDMC ? (isLogFile ? "SD card" : "SDカード")
+                                                                    : (isLogFile ? "cartridge" : "ゲームカード");
+            out += sprintf(out, isLogFile ? "The %s was removed.\n" : "%sが取り外されました。\n", medium);
             break;
         }
         case ERRF_ERRTYPE_GENERIC:
         case ERRF_ERRTYPE_LOG_ONLY:
-            out += ERRF_FormatGenericInfo(out, info);
-            out += sprintf(out, "Address:          0x%08lx\n", info->pcAddr);
-            out += sprintf(out, "Error code:       0x%08lx\n", info->resCode);
+            out += ERRF_FormatGenericInfo(out, info, isLogFile);
+            out += sprintf(out, isLogFile ? "Address:          0x%08lx\n" : "アドレス:         0x%08lx\n", info->pcAddr);
+            out += sprintf(out, isLogFile ? "Error code:       0x%08lx\n" : "エラーコード:     0x%08lx\n", info->resCode);
             break;
         case ERRF_ERRTYPE_EXCEPTION:
-            out += ERRF_FormatGenericInfo(out, info);
+            out += ERRF_FormatGenericInfo(out, info, isLogFile);
             out += ERRF_FormatRegisterDump(out, &info->data.exception_data);
             out += sprintf(out, "\n");
             break;
         case ERRF_ERRTYPE_FAILURE:
-            out += ERRF_FormatGenericInfo(out, info);
-            out += sprintf(out, "Error code:       0x%08lx\n", info->resCode);
-            out += sprintf(out, "Reason:           %.96s\n", info->data.failure_mesg);
+            out += ERRF_FormatGenericInfo(out, info, isLogFile);
+            out += sprintf(out, isLogFile ? "Error code:       0x%08lx\n" : "エラーコード:     0x%08lx\n", info->resCode);
+            out += sprintf(out, isLogFile ? "Reason:           %.96s\n" : "理由:             %.96s\n", info->data.failure_mesg);
             break;
         default:
-            out += sprintf(out, "Invalid fatal error data.\n");
+            out += sprintf(out, isLogFile ? "Invalid fatal error data.\n" : "エラー情報が不正です。\n");
     }
 
     // We might not always have enough space to display this on screen, so keep it to the log file
@@ -243,14 +254,14 @@ static void ERRF_DisplayError(ERRF_FatalErrInfo *info)
 {
     Draw_Lock();
 
-    u32 posY = Draw_DrawString(10, 10, COLOR_RED, "An error occurred (ErrDisp)");
+    u32 posY = Draw_DrawString(10, 10, COLOR_RED, "エラーが発生しました (ErrDisp)");
     char buf[0x400];
 
     ERRF_FormatError(buf, info, false);
     posY = posY < 30 ? 30 : posY;
 
     posY = Draw_DrawString(10, posY, COLOR_WHITE, buf);
-    posY = Draw_DrawString(10, posY + SPACING_Y, COLOR_WHITE, "Press any button to reboot.");
+    posY = Draw_DrawString(10, posY + SPACING_Y, COLOR_WHITE, "どれかボタンを押すと再起動します。");
 
     Draw_FlushFramebuffer();
     Draw_Unlock();

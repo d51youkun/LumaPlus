@@ -17,7 +17,7 @@
 
 #define PERS_USER_FILE_MAGIC 0x53524550 // PERS
 
-static const char *g_title = "Plugin loader";
+static const char *g_title = "プラグインローダー";
 PluginLoaderContext PluginLoaderCtx;
 extern u32 g_blockMenuOpen;
 

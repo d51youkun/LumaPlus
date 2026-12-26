@@ -122,6 +122,9 @@ AccessControlInfo:
   FileSystemAccess:
     # Custom
     - DirectSdmc
+    # Luma+: open the HOME Menu SD extdata icon cache (icon hiding)
+    - CategoryFileSystemTool
+    - CategoryHomeMenu
 
 SystemControlInfo:
   SaveDataSize: 0KB # It doesn't use any save data.

@@ -79,3 +79,35 @@ converted to UTF-16 by `FSPath`, so Japanese folders work; the loader
 
 Note: `user_param.bin` and `.swap` are managed by the CFW loader, not
 by libctrpf; nothing here references them.
+
+## 6. Per-game cheat folder (plugin 1.1.0)
+
+`Initialize()` in `pluginInit.cpp` now also ensures a per-game folder
+`/チート/<game title name> <TitleID>/` exists when the plugin starts
+in a game (e.g. `/チート/マリオカート7 0004000000030600/`), so a cheat
+txt can simply be dropped in there. The title name is read from the
+game's SMDH (ExeFS `icon`, via the savedata-and-content archive;
+SD, then game card, then NAND), Japanese first, then English, then
+any other language; characters FAT cannot store are replaced with
+`_`, line breaks become spaces, and the name is capped at 48 UTF-16
+units. If the name cannot be obtained the folder is just
+`/チート/<TitleID>/`. An existing folder whose name already ends with
+` <TitleID>` is reused as-is, so renaming the folder does not create
+a second one. All of this is best-effort: any failure falls back to
+the previous behaviour and never stops the plugin.
+
+Lookup order is now:
+
+1. txt inside `/チート/<game title name> <TitleID>/`
+   (`cheats.txt` first, otherwise the first `.txt` in name order)
+2. `/チート/<TitleID>.txt`
+3. `/cheats/<TitleID>.txt` (legacy)
+4. `cheats.txt` in the working directory
+
+If no cheat file exists anywhere, a Japanese how-to template is
+written as the per-game folder's `cheats.txt` (comment lines only,
+so it loads as zero cheats) and new codes are saved there. The
+template is not written when a legacy cheat file exists, and a
+template-only `cheats.txt` (marker line, no `[cheat]` lines) never
+shadows a legacy cheat file; once real codes are added below the
+template it counts as a normal cheat file.

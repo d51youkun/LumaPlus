@@ -80,6 +80,164 @@ bool isEShopLaunchPrevented(u64 titleId)
 }
 
 
+// Luma+: HOME Menu icon hiding (eShop / Health & Safety).
+//
+// No code patch is applied to the HOME Menu (menu) title itself: without a
+// menu binary to analyse, a pattern patch there could stop HOME from
+// starting at all. Instead, right before pm launches menu, we sync the
+// SMDH "visibility" flag (bit 0 of the flags word at SMDH+0x2028, the flag
+// HOME Menu requires for a title to be shown) inside menu's own SD extdata
+// icon cache (/user/Cache.dat index + /user/CacheD.dat SMDH copies).
+// The titles themselves are untouched: turning the option off and
+// rebooting sets the flag back before menu starts, fully restoring the
+// icon. Every step is best-effort: any failure (no SD, no cache yet,
+// unexpected format, FS error) silently leaves the icon visible, and the
+// eShop launch block above still applies. Nothing here may panic or fail
+// the menu launch.
+//
+// Cache format (3dbrew "Home Menu"): Cache.dat is 0x1688 bytes: an 8-byte
+// header followed by up to 360 16-byte entries (u64 titleId + 8 unknown
+// bytes; unused entries are 0xFF). CacheD.dat holds one 0x36C0-byte SMDH
+// per entry, in the same order.
+#define ICON_CACHE_MAX_ENTRIES 360
+#define ICON_CACHE_INDEX_SIZE  0x1688
+#define ICON_CACHE_SMDH_SIZE   0x36C0
+#define SMDH_FLAGS_OFFSET      0x2028
+#define SMDH_FLAG_VISIBLE      0x0001
+
+typedef struct {
+    const u64 *titleIds;
+    size_t count;
+    bool hide;
+} IconVisibilityGroup;
+
+static u8 iconCacheIndex[ICON_CACHE_INDEX_SIZE];
+static volatile int iconSyncLock = 0;
+static bool iconSyncFsReady = false;
+
+static void syncOneIconGroup(Handle cacheData, const IconVisibilityGroup *group)
+{
+    for (u32 i = 0; i < ICON_CACHE_MAX_ENTRIES; i++) {
+        u64 entryTitleId;
+        memcpy(&entryTitleId, iconCacheIndex + 8 + i * 0x10, sizeof(entryTitleId));
+        u64 normalized = entryTitleId & ~(N3DS_TID_MASK | 1ULL);
+
+        bool match = false;
+        for (size_t j = 0; j < group->count; j++)
+            if (normalized == group->titleIds[j])
+                match = true;
+        if (!match)
+            continue;
+
+        u64 smdhOffset = (u64)i * ICON_CACHE_SMDH_SIZE;
+        char magic[4];
+        u32 bytesRead = 0;
+        if (R_FAILED(FSFILE_Read(cacheData, &bytesRead, smdhOffset, magic, sizeof(magic))) ||
+            bytesRead != sizeof(magic) || memcmp(magic, "SMDH", 4) != 0)
+            continue;
+
+        u32 flags = 0;
+        bytesRead = 0;
+        if (R_FAILED(FSFILE_Read(cacheData, &bytesRead, smdhOffset + SMDH_FLAGS_OFFSET, &flags, sizeof(flags))) ||
+            bytesRead != sizeof(flags))
+            continue;
+
+        u32 desired = group->hide ? (flags & ~SMDH_FLAG_VISIBLE) : (flags | SMDH_FLAG_VISIBLE);
+        if (desired == flags)
+            continue; // already in the wanted state: do not write at all
+
+        u32 bytesWritten = 0;
+        (void)FSFILE_Write(cacheData, &bytesWritten, smdhOffset + SMDH_FLAGS_OFFSET,
+                           &desired, sizeof(desired), FS_WRITE_FLUSH);
+    }
+}
+
+void syncHomeIconVisibility(u64 menuTitleId)
+{
+    // HOME Menu (menu) title IDs per region; the SD extdata ID is the
+    // title's unique ID (JPN 0x82, USA 0x8F, EUR 0x98, CHN 0xA1,
+    // KOR 0xA9, TWN 0xB1).
+    static const u64 menuTitleIds[] = {
+        0x0004003000008202ULL, // JPN
+        0x0004003000008F02ULL, // USA
+        0x0004003000009802ULL, // EUR
+        0x000400300000A102ULL, // CHN
+        0x000400300000A902ULL, // KOR
+        0x000400300000B102ULL, // TWN
+    };
+    bool isMenu = false;
+    for (size_t i = 0; i < sizeof(menuTitleIds) / sizeof(menuTitleIds[0]); i++)
+        if (menuTitleId == menuTitleIds[i])
+            isMenu = true;
+    if (!isMenu)
+        return;
+
+    static const u64 eshopIconTitleIds[] = {
+        0x0004001000020900ULL, // tiger JPN
+        0x0004001000021900ULL, // tiger USA
+        0x0004001000022900ULL, // tiger EUR
+        0x0004001000027900ULL, // tiger KOR
+        0x0004001000028900ULL, // tiger TWN
+        // CHN has no eShop. mint is an applet and has no HOME icon.
+    };
+    static const u64 healthAndSafetyTitleIds[] = {
+        0x0004001000020300ULL, // JPN
+        0x0004001000021300ULL, // USA
+        0x0004001000022300ULL, // EUR
+        0x0004001000026300ULL, // CHN
+        0x0004001000027300ULL, // KOR
+        0x0004001000028300ULL, // TWN
+    };
+    const IconVisibilityGroup groups[] = {
+        { eshopIconTitleIds, sizeof(eshopIconTitleIds) / sizeof(eshopIconTitleIds[0]), CONFIG(DISABLEESHOP) },
+        { healthAndSafetyTitleIds, sizeof(healthAndSafetyTitleIds) / sizeof(healthAndSafetyTitleIds[0]), CONFIG(HIDEHEALTHANDSAFETY) },
+    };
+
+    // Menu launches are effectively serialised by NS, but guard the shared
+    // static buffer anyway; a duplicate sync would write the same value.
+    while (__sync_lock_test_and_set(&iconSyncLock, 1))
+        svcSleepThread(100 * 1000LL);
+
+    if (!iconSyncFsReady)
+        iconSyncFsReady = R_SUCCEEDED(fsInit());
+    if (!iconSyncFsReady)
+        goto unlock;
+
+    {
+        u32 archivePath[3] = { MEDIATYPE_SD, (u32)((menuTitleId >> 8) & 0xFFFFF), 0 };
+        FS_Path archiveFsPath = { PATH_BINARY, sizeof(archivePath), archivePath };
+        FS_Archive archive = 0;
+        if (R_FAILED(FSUSER_OpenArchive(&archive, ARCHIVE_EXTDATA, archiveFsPath)))
+            goto unlock;
+
+        Handle cacheIndex = 0, cacheData = 0;
+        u64 fileSize = 0;
+        u32 bytesRead = 0;
+        if (R_SUCCEEDED(FSUSER_OpenFile(&cacheIndex, archive, fsMakePath(PATH_UTF16, u"/user/Cache.dat"), FS_OPEN_READ, 0)) &&
+            R_SUCCEEDED(FSFILE_GetSize(cacheIndex, &fileSize)) && fileSize == ICON_CACHE_INDEX_SIZE &&
+            R_SUCCEEDED(FSFILE_Read(cacheIndex, &bytesRead, 0, iconCacheIndex, sizeof(iconCacheIndex))) &&
+            bytesRead == sizeof(iconCacheIndex) &&
+            R_SUCCEEDED(FSUSER_OpenFile(&cacheData, archive, fsMakePath(PATH_UTF16, u"/user/CacheD.dat"),
+                                        FS_OPEN_READ | FS_OPEN_WRITE, 0)) &&
+            R_SUCCEEDED(FSFILE_GetSize(cacheData, &fileSize)) &&
+            fileSize == (u64)ICON_CACHE_MAX_ENTRIES * ICON_CACHE_SMDH_SIZE)
+        {
+            for (size_t i = 0; i < sizeof(groups) / sizeof(groups[0]); i++)
+                syncOneIconGroup(cacheData, &groups[i]);
+        }
+
+        if (cacheData != 0)
+            FSFILE_Close(cacheData);
+        if (cacheIndex != 0)
+            FSFILE_Close(cacheIndex);
+        FSUSER_CloseArchive(archive);
+    }
+
+unlock:
+    __sync_lock_release(&iconSyncLock);
+}
+
+
 ////////////////////////////////
 
 u32 crc32(const void *data, size_t size, u32 initialValue)

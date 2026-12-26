@@ -44,7 +44,7 @@
 #include "luma_config.h"
 
 Menu rosalinaMenu = {
-    "Rosalinaメニュー",
+    "Luma+メニュー",
     {
         { "スクリーンショット", METHOD, .method = &RosalinaMenu_TakeScreenshot },
         { "画面フィルター...", MENU, .menu = &screenFiltersMenu },
@@ -139,22 +139,22 @@ void RosalinaMenu_ShowSystemInfo(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "Rosalina -- System info");
+        Draw_DrawString(10, 10, COLOR_TITLE, "Luma+ -- システム情報");
 
         u32 posY = 30;
 
         if (areScreenTypesInitialized)
         {
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Top screen type:    %s\n", topScreenType);
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Bottom screen type: %s\n\n", bottomScreenType);
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "上画面の種類: %s\n", topScreenType);
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "下画面の種類: %s\n\n", bottomScreenType);
         }
 
-        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Kernel version:     %lu.%lu-%lu\n\n", GET_VERSION_MAJOR(kver), GET_VERSION_MINOR(kver), GET_VERSION_REVISION(kver));
+        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "カーネルバージョン: %lu.%lu-%lu\n\n", GET_VERSION_MAJOR(kver), GET_VERSION_MINOR(kver), GET_VERSION_REVISION(kver));
         if (mcuFwVersion != 0 && mcuInfoTableRead)
         {
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "MCU FW version:     %lu.%lu\n", GET_VERSION_MAJOR(mcuFwVersion), GET_VERSION_MINOR(mcuFwVersion));
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "PMIC vendor:        %hhu\n", mcuInfoTable[1]);
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Battery vendor:     %hhu\n\n", mcuInfoTable[2]);
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "MCU FWバージョン: %lu.%lu\n", GET_VERSION_MAJOR(mcuFwVersion), GET_VERSION_MINOR(mcuFwVersion));
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "PMICベンダー: %hhu\n", mcuInfoTable[1]);
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "バッテリーベンダー: %hhu\n\n", mcuInfoTable[2]);
         }
 
         Draw_FlushFramebuffer();
@@ -183,17 +183,17 @@ void RosalinaMenu_ShowDebugInfo(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "Rosalina -- Debug info");
+        Draw_DrawString(10, 10, COLOR_TITLE, "Luma+ -- デバッグ情報");
 
         u32 posY = 30;
 
         posY = Draw_DrawString(10, posY, COLOR_WHITE, memoryMap);
-        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Kernel ext PA: %08lx - %08lx\n\n", kextPa, kextPa + kextSize);
+        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "カーネル拡張 PA: %08lx - %08lx\n\n", kextPa, kextPa + kextSize);
         if (R_SUCCEEDED(FSUSER_GetSdmcSpeedInfo(&speedInfo)))
         {
             u32 clkDiv = 1 << (1 + (speedInfo.sdClkCtrl & 0xFF));
             posY = Draw_DrawFormattedString(
-                10, posY, COLOR_WHITE, "SDMC speed: HS=%d %lukHz\n",
+                10, posY, COLOR_WHITE, "SDMC速度: HS=%d %lukHz\n",
                 (int)speedInfo.highSpeedModeEnabled, SYSCLOCK_SDMMC / (1000 * clkDiv)
             );
         }
@@ -201,7 +201,7 @@ void RosalinaMenu_ShowDebugInfo(void)
         {
             u32 clkDiv = 1 << (1 + (speedInfo.sdClkCtrl & 0xFF));
             posY = Draw_DrawFormattedString(
-                10, posY, COLOR_WHITE, "NAND speed: HS=%d %lukHz\n",
+                10, posY, COLOR_WHITE, "NAND速度: HS=%d %lukHz\n",
                 (int)speedInfo.highSpeedModeEnabled, SYSCLOCK_SDMMC / (1000 * clkDiv)
             );
         }
@@ -227,22 +227,28 @@ void RosalinaMenu_ShowCredits(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "Rosalina -- Luma+ credits");
+        Draw_DrawString(10, 10, COLOR_TITLE, "Luma+ -- クレジット");
 
-        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, "Luma+ " LUMAPLUS_VERSION "\nLuma3DS (c) 2016-2026 LumaTeam") + SPACING_Y;
-
-        posY = Draw_DrawString(10, posY + SPACING_Y, COLOR_WHITE, "3DSX loading code by fincs");
-        posY = Draw_DrawString(10, posY + SPACING_Y, COLOR_WHITE, "Networking code & basic GDB functionality by Stary");
-        posY = Draw_DrawString(10, posY + SPACING_Y, COLOR_WHITE, "InputRedirection by Stary (PoC by ShinyQuagsire)");
-
-        posY += 2 * SPACING_Y;
-
-        Draw_DrawString(10, posY, COLOR_WHITE,
+        Draw_DrawString(10, 30, COLOR_WHITE,
             (
-                "Special thanks to:\n"
-                "  fincs, WinterMute, mtheall, piepie62,\n"
-                "  Luma3DS contributors, libctru contributors,\n"
-                "  other people"
+                "Luma+ " LUMAPLUS_VERSION "\n"
+                "Luma+ 作者: 洋平\n"
+                "\n"
+                "Luma+の機能:\n"
+                "・日本語フォルダ / 設定・メニュー日本語化\n"
+                "・eShop無効化+アイコン非表示\n"
+                "・アプデ削除内蔵 / SDカード保護\n"
+                "・日本語プラグイン / 日本語FBI\n"
+                "3DSをもっと使いやすく!\n"
+                "\n"
+                "-- 帰属 --\n"
+                "Luma3DS (c) 2016-2026 LumaTeam\n"
+                "3DSX: fincs / ネットワーク・GDB: Stary\n"
+                "InputRedirection: Stary (PoC: ShinyQuagsire)\n"
+                "特別な感謝: fincs, WinterMute, mtheall,\n"
+                "  piepie62, Luma3DS/libctru貢献者、他\n"
+                "\n"
+                "GPLv3ライセンスで配布されています。"
             ));
 
         Draw_FlushFramebuffer();
@@ -313,8 +319,8 @@ void RosalinaMenu_ReturnToHomeMenu(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "Return to HOME Menu");
-        Draw_DrawString(10, 30, COLOR_WHITE, "Press A to confirm.\nPress B to go back.");
+        Draw_DrawString(10, 10, COLOR_TITLE, "HOMEメニューに戻る");
+        Draw_DrawString(10, 30, COLOR_WHITE, "A: 決定\nB: 戻る");
         Draw_FlushFramebuffer();
         Draw_Unlock();
 
@@ -417,17 +423,17 @@ end:
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "Screenshot");
+        Draw_DrawString(10, 10, COLOR_TITLE, "スクリーンショット");
         if(R_FAILED(res))
-            Draw_DrawFormattedString(10, 30, COLOR_WHITE, "Operation failed (0x%08lx).", (u32)res);
+            Draw_DrawFormattedString(10, 30, COLOR_WHITE, "失敗しました (0x%08lx)。", (u32)res);
         else
         {
             u32 t1 = (u32)(1000 * timeSpentConvertingScreenshot / SYSCLOCK_ARM11);
             u32 t2 = (u32)(1000 * timeSpentWritingScreenshot / SYSCLOCK_ARM11);
             u32 posY = 30;
-            posY = Draw_DrawString(10, posY, COLOR_WHITE, "Operation succeeded.\n\n");
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Time spent converting:    %5lums\n", t1);
-            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Time spent writing files: %5lums\n", t2);
+            posY = Draw_DrawString(10, posY, COLOR_WHITE, "成功しました。\n\n");
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "変換にかかった時間:     %5lums\n", t1);
+            posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "書き込みにかかった時間: %5lums\n", t2);
         }
 
         Draw_FlushFramebuffer();

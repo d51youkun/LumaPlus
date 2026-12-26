@@ -33,8 +33,10 @@
 
 #include "types.h"
 
-#define SPACING_Y 10
-#define SPACING_X 8
+/* Luma+: 6px cells so a 12px Japanese glyph spans exactly 2 cells
+   (same metrics as Rosalina). 11px line height fits all config rows. */
+#define SPACING_Y 11
+#define SPACING_X 6
 
 #define COLOR_TITLE  0xFF9900
 #define COLOR_WHITE  0xFFFFFF

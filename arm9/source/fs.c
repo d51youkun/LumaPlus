@@ -85,7 +85,7 @@ static void checkSdCard(void)
     if (f_getfree("sdmc:", &freeClusters, &fs) != FR_OK || fs == NULL)
     {
         sdWriteBlocked = true;
-        sdBlockReason = "SD filesystem could not be read";
+        sdBlockReason = "SDのファイルシステムを読めません";
         return;
     }
 
@@ -93,7 +93,7 @@ static void checkSdCard(void)
     if (totalClusters == 0 || fs->csize == 0 || freeClusters > totalClusters)
     {
         sdWriteBlocked = true;
-        sdBlockReason = "SD filesystem size info is inconsistent";
+        sdBlockReason = "SDの容量情報が壊れています";
         return;
     }
 }
@@ -117,7 +117,7 @@ static bool switchToMainDir(bool isSd)
             }
             if (f_mkdir(mainDir) != FR_OK)
             {
-                error("Failed to create Luma+ directory.");
+                error("Luma+フォルダを作成できませんでした。");
                 return false;
             }
             return switchToMainDir(isSd);
@@ -550,8 +550,8 @@ bool payloadMenu(char *path, bool *hasDisplayedMenu)
         initScreens();
         *hasDisplayedMenu = true;
 
-        drawString(true, 10, 10, COLOR_TITLE, "Luma+ chainloader");
-        drawString(true, 10, 10 + SPACING_Y, COLOR_TITLE, "Press A to select, START to quit");
+        drawString(true, 10, 10, COLOR_TITLE, "Luma+ チェインローダー");
+        drawString(true, 10, 10 + SPACING_Y, COLOR_TITLE, "Aで選択、STARTで終了");
 
         for(u32 i = 0, posY = 10 + 3 * SPACING_Y, color = COLOR_RED; i < payloadNum; i++, posY += SPACING_Y)
         {

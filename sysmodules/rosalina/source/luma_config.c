@@ -109,18 +109,32 @@ void LumaConfig_SetMcuConfigFlags(u8 mask, u8 value)
     }
 }
 
-void LumaConfig_ConvertComboToString(char *out, u32 combo)
+// English names: written to the ini file (arm9 parses these).
+static const char *comboKeyNamesEn[] = {
+    "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y",
+    "?", "?",
+    "ZL", "ZR",
+    "?", "?", "?", "?",
+    "Touch",
+    "?", "?", "?",
+    "CStick Right", "CStick Left", "CStick Up", "CStick Down",
+    "CPad Right", "CPad Left", "CPad Up", "CPad Down",
+};
+
+// Japanese names: display only.
+static const char *comboKeyNamesJa[] = {
+    "A", "B", "SELECT", "START", "右", "左", "上", "下", "R", "L", "X", "Y",
+    "?", "?",
+    "ZL", "ZR",
+    "?", "?", "?", "?",
+    "タッチ",
+    "?", "?", "?",
+    "Cスティック右", "Cスティック左", "Cスティック上", "Cスティック下",
+    "十字キー右", "十字キー左", "十字キー上", "十字キー下",
+};
+
+static void convertComboToString(char *out, u32 combo, const char *const *keys)
 {
-    static const char *keys[] = {
-        "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y",
-        "?", "?",
-        "ZL", "ZR",
-        "?", "?", "?", "?",
-        "Touch",
-        "?", "?", "?",
-        "CStick Right", "CStick Left", "CStick Up", "CStick Down",
-        "CPad Right", "CPad Left", "CPad Up", "CPad Down",
-    };
 
     char *outOrig = out;
     out[0] = 0;
@@ -136,6 +150,16 @@ void LumaConfig_ConvertComboToString(char *out, u32 combo)
 
     if (out != outOrig)
         out[-1] = 0;
+}
+
+void LumaConfig_ConvertComboToString(char *out, u32 combo)
+{
+    convertComboToString(out, combo, comboKeyNamesEn);
+}
+
+void LumaConfig_ConvertComboToStringJa(char *out, u32 combo)
+{
+    convertComboToString(out, combo, comboKeyNamesJa);
 }
 
 static size_t LumaConfig_SaveLumaIniConfigToStr(char *out, const CfgData *cfg)
@@ -227,7 +251,7 @@ static size_t LumaConfig_SaveLumaIniConfigToStr(char *out, const CfgData *cfg)
 
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
-        (int)CONFIG(DISABLEESHOP)
+        (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY)
     );
 
     return n < 0 ? 0 : (size_t)n;

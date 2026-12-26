@@ -128,7 +128,7 @@ static inline u32 loadFirmFromStorage(FirmwareType firmType)
 
     if(!firmSize) return 0;
 
-    static const char *extFirmError = "The external FIRM is not valid.";
+    static const char *extFirmError = "外部FIRMが有効ではありません。";
 
     if(firmSize <= sizeof(Cxi) + 0x200) error(extFirmError);
 
@@ -139,14 +139,14 @@ static inline u32 loadFirmFromStorage(FirmwareType firmType)
         u8 cetk[0xA50];
 
         if(fileRead(cetk, cetkFiles[(u32)firmType], sizeof(cetk)) != sizeof(cetk))
-            error("The cetk is missing or corrupted.");
+            error("cetkが無いか壊れています。");
 
         firmSize = decryptNusFirm((Ticket *)(cetk + 0x140), (Cxi *)firm, firmSize);
 
-        if(!firmSize) error("Unable to decrypt the external FIRM.");
+        if(!firmSize) error("外部FIRMを復号できませんでした。");
     }
 
-    if(!checkFirm(firmSize)) error("The external FIRM is invalid or corrupted.");
+    if(!checkFirm(firmSize)) error("外部FIRMが不正か壊れています。");
 
     return firmSize;
 }
@@ -198,7 +198,7 @@ u32 loadNintendoFirm(FirmwareType *firmType, FirmwareSource nandType, bool loadF
         else storageLoadError = true;
     }
     // If all attempts failed, panic.
-    if(ctrNandError && storageLoadError) error("Unable to mount CTRNAND or load the CTRNAND FIRM.\nPlease use an external one.");
+    if(ctrNandError && storageLoadError) error("CTRNANDをマウントできないか、\nCTRNANDのFIRMを読めません。\n外部FIRMを使ってください。");
 
     //Check that the FIRM is right for the console from the Arm9 section address
     bool isO3dsFirm = firm->section[3].offset == 0 && firm->section[2].address == (u8 *)0x8006800;
@@ -272,15 +272,15 @@ u32 loadNintendoFirm(FirmwareType *firmType, FirmwareSource nandType, bool loadF
     }
 
     if(*firmType != NATIVE_PROTOTYPE && (firm->section[3].offset != 0 ? firm->section[3].address : firm->section[2].address) != (ISN3DS ? (u8 *)0x8006000 : (u8 *)0x8006800))
-        error("The %s FIRM is not for this console.", loadedFromStorage ? "external" : "CTRNAND");
+        error("この%s FIRMはこの本体用ではありません。", loadedFromStorage ? "外部" : "CTRNAND");
 
     if(!ISN3DS && *firmType == NATIVE_FIRM && firm->section[0].address == (u8 *)0x1FF80000)
     {
         //We can't boot < 3.x EmuNANDs
-        if(nandType != FIRMWARE_SYSNAND) error("An old unsupported EmuNAND has been detected.\nLuma+ is unable to boot it.");
+        if(nandType != FIRMWARE_SYSNAND) error("対応していない古いEmuNANDが\n見つかりました。起動できません。");
 
         //If you want to use SAFE_FIRM on 1.0, use Luma from NAND & comment this line:
-        if(isSafeMode) error("SAFE_MODE is not supported on 1.x/2.x FIRM.");
+        if(isSafeMode) error("SAFE_MODEは1.x/2.x FIRMでは使えません。");
 
         *firmType = NATIVE_FIRM1X2X;
     }
@@ -299,7 +299,7 @@ void loadHomebrewFirm(u32 pressed)
     u32 maxPayloadSize = (u32)((u8 *)0x27FFE000 - (u8 *)firm),
         payloadSize = fileRead(firm, path, maxPayloadSize);
 
-    if(payloadSize <= 0x200 || !checkFirm(payloadSize)) error("The payload is invalid or corrupted.");
+    if(payloadSize <= 0x200 || !checkFirm(payloadSize)) error("ペイロードが不正か壊れています。");
 
     char absPath[24 + 255];
 
@@ -391,7 +391,7 @@ typedef struct CopyKipResult {
 // Copy a KIP, decompressing it in place if necessary (TwlBg)
 static CopyKipResult copyKip(u8 *dst, const u8 *src, u32 maxSize, bool decompress)
 {
-    const char *extModuleSizeError = "The external FIRM modules are too large.";
+    const char *extModuleSizeError = "外部FIRMモジュールが大きすぎます。";
     CopyKipResult res = { 0 };
     Cxi *dstCxi = (Cxi *)dst;
     const Cxi *srcCxi = (const Cxi *)src;
@@ -412,7 +412,7 @@ static CopyKipResult copyKip(u8 *dst, const u8 *src, u32 maxSize, bool decompres
     u8 *codeAddr = (u8 *)exefs + sizeof(ExeFsHeader) + fh->offset;
 
     if (memcmp(fh->name, ".code\0\0\0", 8) != 0 || fh->offset != 0 || exefs->fileHeaders[1].size != 0)
-        error("One of the external FIRM modules have invalid layout.");
+        error("外部FIRMモジュールの配置が不正です。");
 
     // If it's already decompressed or we don't need to, there is not much left to do
     if (!decompress || !isCompressed)
@@ -498,7 +498,7 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
 
     //3) Read or copy the modules
     u8 *dst = firm->section[0].address;
-    const char *extModuleSizeError = "The external FIRM modules are too large.";
+    const char *extModuleSizeError = "外部FIRMモジュールが大きすぎます。";
     // SAFE_FIRM only for N3DS and only if ENABLESAFEFIRMROSALINA is on
     u32 maxModuleSize = !isLgyFirm ? 0x80000 : 0x600000;
     u32 dstModuleSize = 0;
@@ -523,7 +523,7 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
                    fileRead(dst, fileName, dstModuleSize) != dstModuleSize ||
                    memcmp(((Cxi *)dst)->ncch.magic, "NCCH", 4) != 0 ||
                    memcmp(moduleList[i].name, ((Cxi *)dst)->exHeader.systemControlInfo.appTitle, sizeof(((Cxi *)dst)->exHeader.systemControlInfo.appTitle)) != 0)
-                    error("An external FIRM module is invalid or corrupted.");
+                    error("外部FIRMモジュールが不正か壊れています。");
 
                 dst += dstModuleSize;
                 maxModuleSize -= dstModuleSize;
@@ -553,12 +553,12 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
     if (isLgyFirm)
     {
         if (patchK11ModuleLoadingLgy(newKipSectionSize, kernel11Addr, kernel11Size) != 0)
-            error("Failed to load sysmodules");
+            error("システムモジュールを読み込めませんでした");
     }
     else
     {
         if (patchK11ModuleLoading(oldKipSectionSize, newKipSectionSize, nbModules, kernel11Addr, kernel11Size) != 0)
-            error("Failed to load sysmodules");
+            error("システムモジュールを読み込めませんでした");
     }
 }
 
@@ -862,7 +862,7 @@ u32 patchPrototypeNative(FirmwareSource nandType, bool doUnitinfoPatch)
                 }
 
                 if (!found)
-                    error("No valid boot9 backup was found in memory or in\n%s/%s. Please make\nsure you have a valid backup to use this FIRM.", isSdMode ? "Luma+" : "luma", backupPath);
+                    error("有効なboot9バックアップがメモリにも\n%s/%s にもありません。\nこのFIRMを使うには有効な\nバックアップが必要です。", isSdMode ? "Luma+" : "luma", backupPath);
             }
             else
             {

@@ -78,9 +78,9 @@ Result      MemoryBlock__IsReady(void)
 
     if (R_FAILED(res)) {
         if (isN3DS || (ctx->pluginMemoryStrategy == PLG_STRATEGY_MODE3))
-            PluginLoader__Error("Cannot map plugin memory.", res);
+            PluginLoader__Error("プラグインメモリをマップできませんでした。", res);
         else
-            PluginLoader__Error("A console reboot is needed to\nclose extended memory games.\n\nPress [B] to reboot.", res);
+            PluginLoader__Error("拡張メモリを使うゲームを閉じるため\n本体の再起動が必要です。\n\n[B]を押すと再起動します。", res);
         svcKernelSetState(7);
     }
     else
@@ -119,7 +119,7 @@ Result      MemoryBlock__Free(void)
     memblock->memblock = NULL;
 
     if (R_FAILED(res))
-        PluginLoader__Error("Couldn't free memblock", res);
+        PluginLoader__Error("メモリブロックを解放できませんでした。", res);
 
     return res;
 }
@@ -141,12 +141,12 @@ Result      MemoryBlock__ToSwapFile(void)
     res = LumaPlus_OpenFile(&file, ARCHIVE_SDMC, g_swapFileName, FS_OPEN_RWC);
 
     if (R_FAILED(res)) {
-        PluginLoader__Error("CRITICAL: Failed to open swap file.\n\nConsole will now reboot.", res);
+        PluginLoader__Error("重大なエラー:\nスワップファイルを開けませんでした。\n\n本体を再起動します。", res);
         svcKernelSetState(7);
     }
     
     if (!ctx->isSwapFunctionset) {
-        PluginLoader__Error("CRITICAL: Swap save function\nis not set.\n\nConsole will now reboot.", res);
+        PluginLoader__Error("重大なエラー:\nスワップ保存用の関数が\n設定されていません。\n\n本体を再起動します。", res);
         svcKernelSetState(7);
     }
     ctx->swapLoadChecksum = saveSwapFunc(memblock->memblock, memblock->memblock + g_memBlockSize, g_loadSaveSwapArgs);
@@ -154,7 +154,7 @@ Result      MemoryBlock__ToSwapFile(void)
     res = IFile_Write(&file, &written, memblock->memblock, toWrite, FS_WRITE_FLUSH);
 
     if (R_FAILED(res) || written != toWrite) {
-        PluginLoader__Error("CRITICAL: Couldn't write swap to SD.\n\nConsole will now reboot.", res);
+        PluginLoader__Error("重大なエラー:\nスワップをSDに書き込めませんでした。\n\n本体を再起動します。", res);
         svcKernelSetState(7);
     }
 
@@ -174,14 +174,14 @@ Result      MemoryBlock__FromSwapFile(void)
     res = LumaPlus_OpenFile(&file, ARCHIVE_SDMC, g_swapFileName, FS_OPEN_READ);
 
     if (R_FAILED(res)) {
-        PluginLoader__Error("CRITICAL: Failed to open swap file.\n\nConsole will now reboot.", res);
+        PluginLoader__Error("重大なエラー:\nスワップファイルを開けませんでした。\n\n本体を再起動します。", res);
         svcKernelSetState(7);
     }
 
     res = IFile_Read(&file, &read, memblock->memblock, toRead);
 
     if (R_FAILED(res) || read != toRead) {
-        PluginLoader__Error("CRITICAL: Couldn't read swap from SD.\n\nConsole will now reboot.", res);
+        PluginLoader__Error("重大なエラー:\nスワップをSDから読み込めませんでした。\n\n本体を再起動します。", res);
         svcKernelSetState(7);
     }
     
@@ -190,7 +190,7 @@ Result      MemoryBlock__FromSwapFile(void)
     PluginLoaderContext *ctx = &PluginLoaderCtx;
     if (checksum != ctx->swapLoadChecksum) {
         res = -1;
-        PluginLoader__Error("CRITICAL: Swap file is corrupted.\n\nConsole will now reboot.", res);
+        PluginLoader__Error("重大なエラー:\nスワップファイルが破損しています。\n\n本体を再起動します。", res);
         svcKernelSetState(7); 
     }
     
@@ -212,7 +212,7 @@ Result     MemoryBlock__MountInProcess(void)
     // Executable
     if (R_FAILED((res = svcMapProcessMemoryEx(target, 0x07000000, CUR_PROCESS_HANDLE, (u32) memblock->memblock, header->exeSize, isPrivate ? MAPEXFLAGS_PRIVATE : 0))))
     {
-        error->message = "Couldn't map exe memory block";
+        error->message = "実行メモリをマップできませんでした。";
         error->code = res;
         return res;
     }
@@ -220,7 +220,7 @@ Result     MemoryBlock__MountInProcess(void)
     // Heap (to be used by the plugin)
     if (R_FAILED((res = svcMapProcessMemoryEx(target, header->heapVA, CUR_PROCESS_HANDLE, (u32) memblock->memblock + header->exeSize, header->heapSize, isPrivate ? MAPEXFLAGS_PRIVATE : 0))))
     {
-        error->message = "Couldn't map heap memory block";
+        error->message = "ヒープメモリをマップできませんでした。";
         error->code = res;
     }
 

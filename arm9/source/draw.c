@@ -36,6 +36,7 @@
 #include "fs.h"
 #include "fmt.h"
 #include "font.h"
+#include "font_jp.h"
 #include "config.h"
 
 bool loadSplash(void)
@@ -68,14 +69,14 @@ void drawCharacter(bool isTopScreen, u32 posX, u32 posY, u32 color, char charact
 {
     u8 *select = isTopScreen ? fbs[0].top_left : fbs[0].bottom;
 
-    for(u32 y = 0; y < 8; y++)
+    for(u32 y = 0; y < 10; y++)
     {
-        char charPos = font[character * 8 + y];
+        char charPos = font[(u8)character * 10 + y];
 
-        for(u32 x = 0; x < 8; x++)
-            if(((charPos >> (7 - x)) & 1) == 1)
+        for(u32 x = 0; x < 6; x++)
+            if(((charPos >> (6 - x)) & 1) == 1)
             {
-                u32 screenPos = (posX * SCREEN_HEIGHT * 3 + (SCREEN_HEIGHT - y - posY - 1) * 3) + x * 3 * SCREEN_HEIGHT;
+                u32 screenPos = ((posX + x) * SCREEN_HEIGHT * 3 + (SCREEN_HEIGHT - y - posY - 1) * 3);
 
                 select[screenPos] = color >> 16;
                 select[screenPos + 1] = color >> 8;
@@ -84,34 +85,100 @@ void drawCharacter(bool isTopScreen, u32 posX, u32 posY, u32 color, char charact
     }
 }
 
+// Luma+ Japanese text: UTF-8 decode + 12x10 wide glyphs (2 cells),
+// same subset font and metrics as Rosalina. Unknown codepoints: tofu.
+static void drawWideCharacter(bool isTopScreen, u32 posX, u32 posY, u32 color, u32 codepoint)
+{
+    u8 *select = isTopScreen ? fbs[0].top_left : fbs[0].bottom;
+
+    const u8 *glyph = NULL;
+    u32 lo = 0, hi = FONT_JP_COUNT;
+    while(lo < hi)
+    {
+        u32 mid = (lo + hi) / 2;
+        if(fontJpCodepoints[mid] < codepoint) lo = mid + 1;
+        else if(fontJpCodepoints[mid] > codepoint) hi = mid;
+        else { glyph = fontJpGlyphs[mid]; break; }
+    }
+
+    for(u32 y = 0; y < 10; y++)
+        for(u32 x = 0; x < 12; x++)
+        {
+            bool on;
+            if(glyph != NULL)
+                on = (glyph[y * 2 + x / 8] >> (7 - x % 8)) & 1;
+            else
+                on = y == 0 || y == 9 || x == 0 || x == 11;
+            if(on)
+            {
+                u32 screenPos = ((posX + x) * SCREEN_HEIGHT * 3 + (SCREEN_HEIGHT - y - posY - 1) * 3);
+                select[screenPos] = color >> 16;
+                select[screenPos + 1] = color >> 8;
+                select[screenPos + 2] = color;
+            }
+        }
+}
+
 u32 drawString(bool isTopScreen, u32 posX, u32 posY, u32 color, const char *string)
 {
-    for(u32 i = 0, line_i = 0; i < strlen(string); i++)
-        switch(string[i])
+    u32 maxCells = ((isTopScreen ? SCREEN_TOP_WIDTH : SCREEN_BOTTOM_WIDTH) - posX) / SPACING_X;
+    for(u32 i = 0, line_i = 0; string[i] != 0; )
+    {
+        u8 c = (u8)string[i];
+        if(c == '\n')
         {
-            case '\n':
-                posY += SPACING_Y;
-                line_i = 0;
-                break;
-
-            case '\t':
-                line_i += 2;
-                break;
-
-            default:
-                //Make sure we never get out of the screen
-                if(line_i >= ((isTopScreen ? SCREEN_TOP_WIDTH : SCREEN_BOTTOM_WIDTH) - posX) / SPACING_X)
-                {
-                    posY += SPACING_Y;
-                    line_i = 1; //Little offset so we know the same string continues
-                    if(string[i] == ' ') break; //Spaces at the start look weird
-                }
-
-                drawCharacter(isTopScreen, posX + line_i * SPACING_X, posY, color, string[i]);
-
-                line_i++;
-                break;
+            posY += SPACING_Y;
+            line_i = 0;
+            i++;
+            continue;
         }
+        if(c == '\t')
+        {
+            line_i += 2;
+            i++;
+            continue;
+        }
+
+        u32 codepoint = c, width = 1, advance = 1;
+        if(c >= 0xC0 && c < 0xE0 && (string[i + 1] & 0xC0) == 0x80)
+        {
+            codepoint = ((c & 0x1F) << 6) | (string[i + 1] & 0x3F);
+            width = 2; advance = 2;
+        }
+        else if(c >= 0xE0 && c < 0xF0 && (string[i + 1] & 0xC0) == 0x80 && (string[i + 2] & 0xC0) == 0x80)
+        {
+            codepoint = ((c & 0x0F) << 12) | ((string[i + 1] & 0x3F) << 6) | (string[i + 2] & 0x3F);
+            width = 2; advance = 3;
+        }
+        else if(c >= 0xF0 && (string[i + 1] & 0xC0) == 0x80)
+        {
+            codepoint = 0xFFFD;
+            width = 2;
+            advance = 1;
+            while((string[i + advance] & 0xC0) == 0x80) advance++;
+        }
+        else if(c >= 0x80)
+        {
+            codepoint = 0xFFFD;
+            width = 1; advance = 1;
+        }
+
+        //Make sure we never get out of the screen
+        if(line_i + width > maxCells)
+        {
+            posY += SPACING_Y;
+            line_i = 1; //Little offset so we know the same string continues
+            if(c == ' ') { i++; continue; }
+        }
+
+        if(width == 2)
+            drawWideCharacter(isTopScreen, posX + line_i * SPACING_X, posY, color, codepoint);
+        else
+            drawCharacter(isTopScreen, posX + line_i * SPACING_X, posY, color, (char)c);
+
+        line_i += width;
+        i += advance;
+    }
 
     return posY;
 }

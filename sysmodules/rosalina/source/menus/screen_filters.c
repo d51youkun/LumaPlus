@@ -492,23 +492,23 @@ static void ScreenFiltersMenu_UpdateEntries(void)
 {
     if (topScreenFilter.colorCurveCorrection == 0)
     {
-        screenFiltersMenu.items[10].title = "[IPS recommended] Enhance top screen colors";
+        screenFiltersMenu.items[10].title = "[IPS推奨] 上画面の色を強化";
         screenFiltersMenu.items[10].method = &ScreenFiltersMenu_SetTopScreenSrgbColorCurve;
     }
     else
     {
-        screenFiltersMenu.items[10].title = "Restore top screen color curve";
+        screenFiltersMenu.items[10].title = "上画面の色カーブを戻す";
         screenFiltersMenu.items[10].method = &ScreenFiltersMenu_RestoreTopScreenColorCurve;
     }
 
     if (bottomScreenFilter.colorCurveCorrection == 0)
     {
-        screenFiltersMenu.items[11].title = "[IPS recommended] Enhance bottom screen colors";
+        screenFiltersMenu.items[11].title = "[IPS推奨] 下画面の色を強化";
         screenFiltersMenu.items[11].method = &ScreenFiltersMenu_SetBottomScreenSrgbColorCurve;
     }
     else
     {
-        screenFiltersMenu.items[11].title = "Restore bottom screen color curve";
+        screenFiltersMenu.items[11].title = "下画面の色カーブを戻す";
         screenFiltersMenu.items[11].method = &ScreenFiltersMenu_RestoreBottomScreenColorCurve;
     }
 }
@@ -529,21 +529,21 @@ static void ScreenFiltersMenu_SetColorCurveCorrection(bool top, u8 colorCurveCor
 }
 
 Menu screenFiltersMenu = {
-    "Screen filters menu",
+    "画面フィルター",
     {
-        { "[6500K] Default temperature", METHOD, .method = &ScreenFiltersMenu_SetDefault },
-        { "[10000K] Aquarium", METHOD, .method = &ScreenFiltersMenu_SetAquarium },
-        { "[7500K] Overcast Sky", METHOD, .method = &ScreenFiltersMenu_SetOvercastSky },
-        { "[5500K] Daylight", METHOD, .method = &ScreenFiltersMenu_SetDaylight },
-        { "[4200K] Fluorescent", METHOD, .method = &ScreenFiltersMenu_SetFluorescent },
-        { "[3400K] Halogen", METHOD, .method = &ScreenFiltersMenu_SetHalogen },
-        { "[2700K] Incandescent", METHOD, .method = &ScreenFiltersMenu_SetIncandescent },
-        { "[2300K] Warm Incandescent", METHOD, .method = &ScreenFiltersMenu_SetWarmIncandescent },
-        { "[1900K] Candle", METHOD, .method = &ScreenFiltersMenu_SetCandle },
-        { "[1200K] Ember", METHOD, .method = &ScreenFiltersMenu_SetEmber },
-        { "[IPS recommended] Enhance top screen colors", METHOD, .method = &ScreenFiltersMenu_SetTopScreenSrgbColorCurve },
-        { "[IPS recommended] Enhance bottom screen colors", METHOD, .method = &ScreenFiltersMenu_SetTopScreenSrgbColorCurve },
-        { "Advanced configuration...", METHOD, .method = &ScreenFiltersMenu_AdvancedConfiguration },
+        { "[6500K] 既定の色温度", METHOD, .method = &ScreenFiltersMenu_SetDefault },
+        { "[10000K] アクアリウム", METHOD, .method = &ScreenFiltersMenu_SetAquarium },
+        { "[7500K] くもり空", METHOD, .method = &ScreenFiltersMenu_SetOvercastSky },
+        { "[5500K] 昼光", METHOD, .method = &ScreenFiltersMenu_SetDaylight },
+        { "[4200K] 蛍光灯", METHOD, .method = &ScreenFiltersMenu_SetFluorescent },
+        { "[3400K] ハロゲン", METHOD, .method = &ScreenFiltersMenu_SetHalogen },
+        { "[2700K] 白熱灯", METHOD, .method = &ScreenFiltersMenu_SetIncandescent },
+        { "[2300K] 暖色の白熱灯", METHOD, .method = &ScreenFiltersMenu_SetWarmIncandescent },
+        { "[1900K] ろうそく", METHOD, .method = &ScreenFiltersMenu_SetCandle },
+        { "[1200K] 残り火", METHOD, .method = &ScreenFiltersMenu_SetEmber },
+        { "[IPS推奨] 上画面の色を強化", METHOD, .method = &ScreenFiltersMenu_SetTopScreenSrgbColorCurve },
+        { "[IPS推奨] 下画面の色を強化", METHOD, .method = &ScreenFiltersMenu_SetTopScreenSrgbColorCurve },
+        { "詳細設定...", METHOD, .method = &ScreenFiltersMenu_AdvancedConfiguration },
         {},
     }
 };
@@ -738,7 +738,7 @@ static u32 ScreenFiltersMenu_AdvancedConfigurationDrawChannels(u32 posY, const c
     {
         // Split lines are 37 characters long: pad unified lines to that length to erase leftovers
         floatToString(buf, vals[0], 2, true);
-        return Draw_DrawFormattedString(30, posY, COLOR_WHITE, "%-13s%13s           \n", label, buf);
+        return Draw_DrawFormattedString(30, posY, COLOR_WHITE, "%-13s%13s              \n", label, buf);
     }
 
     // Mark the selected channel on the selected line (in that channel's color), and highlight its
@@ -764,16 +764,16 @@ static u32 ScreenFiltersMenu_AdvancedConfigurationDrawChannels(u32 posY, const c
 static u32 ScreenFiltersMenu_AdvancedConfigurationHelper(const ScreenFilter *filter, int offset, int pos, u32 posY, bool split, u32 channel)
 {
     Draw_DrawCharacter(10, posY, COLOR_TITLE, pos == offset + SCREEN_FILTER_FIELD_TEMPERATURE ? '>' : ' ');
-    posY = Draw_DrawFormattedString(30, posY, COLOR_WHITE, "Temperature: %12dK    \n", filter->cct);
+    posY = Draw_DrawFormattedString(30, posY, COLOR_WHITE, "色温度: %12dK         \n", filter->cct);
 
     Draw_DrawCharacter(10, posY, COLOR_TITLE, pos == offset + SCREEN_FILTER_FIELD_GAMMA ? '>' : ' ');
-    posY = ScreenFiltersMenu_AdvancedConfigurationDrawChannels(posY, "Gamma:", filter->gamma, pos == offset + SCREEN_FILTER_FIELD_GAMMA, split, channel);
+    posY = ScreenFiltersMenu_AdvancedConfigurationDrawChannels(posY, "ガンマ:", filter->gamma, pos == offset + SCREEN_FILTER_FIELD_GAMMA, split, channel);
 
     Draw_DrawCharacter(10, posY, COLOR_TITLE, pos == offset + SCREEN_FILTER_FIELD_CONTRAST ? '>' : ' ');
-    posY = ScreenFiltersMenu_AdvancedConfigurationDrawChannels(posY, "Contrast:", filter->contrast, pos == offset + SCREEN_FILTER_FIELD_CONTRAST, split, channel);
+    posY = ScreenFiltersMenu_AdvancedConfigurationDrawChannels(posY, "コントラスト:", filter->contrast, pos == offset + SCREEN_FILTER_FIELD_CONTRAST, split, channel);
 
     Draw_DrawCharacter(10, posY, COLOR_TITLE, pos == offset + SCREEN_FILTER_FIELD_INVERT ? '>' : ' ');
-    posY = Draw_DrawFormattedString(30, posY, COLOR_WHITE, "Invert:      %13s    \n", filter->invert ? "true" : "false");
+    posY = Draw_DrawFormattedString(30, posY, COLOR_WHITE, "色反転:      %13s      \n", filter->invert ? "はい" : "いいえ");
 
     return posY;
 }
@@ -796,19 +796,19 @@ void ScreenFiltersMenu_AdvancedConfiguration(void)
     do
     {
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "Screen filters menu");
+        Draw_DrawString(10, 10, COLOR_TITLE, "画面フィルター");
 
         posY = 30;
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Use left/right to increase/decrease the sel. value.\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Hold R to change the value faster.\n");
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Press X to select R/G/B channel (when split).\n") + SPACING_Y;
-        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Update both screens: %s (L to toggle)   \n", sync ? "yes" : "no");
-        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "Per-channel gamma/contrast: %s (Y to toggle)   \n", split ? "yes" : "no") + SPACING_Y;
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "左右で選択中の値を増減します。\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "R長押しで速く変わります。\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "XでR/G/Bチャンネル選択 (分割時)。\n") + SPACING_Y;
+        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "両画面を同時に更新: %s (Lで切り替え)   \n", sync ? "はい" : "いいえ");
+        posY = Draw_DrawFormattedString(10, posY, COLOR_WHITE, "RGB別ガンマ/コントラスト: %s (Yで切り替え)   \n", split ? "はい" : "いいえ") + SPACING_Y;
 
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Top screen:\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "上画面:\n");
         posY = ScreenFiltersMenu_AdvancedConfigurationHelper(&topScreenFilter, 0, pos, posY, split, channel) + SPACING_Y;
 
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Bottom screen:\n");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "下画面:\n");
         posY = ScreenFiltersMenu_AdvancedConfigurationHelper(&bottomScreenFilter, SCREEN_FILTER_NUM_FIELDS_PER_SCREEN, pos, posY, split, channel) + SPACING_Y;
 
         input = waitInputWithTimeoutEx(&held, -1);

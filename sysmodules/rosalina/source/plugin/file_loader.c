@@ -150,8 +150,8 @@ static Result   CheckPluginCompatibility(_3gx_Header *header, u32 processTitle)
             return 0;
     }
 
-    sprintf(errorBuf, "The plugin - %s -\nis not compatible with this game.\n" \
-                      "Contact \"%s\" for more infos.", header->infos.titleMsg, header->infos.authorMsg);
+    sprintf(errorBuf, "プラグイン「%s」は\nこのゲームに対応していません。\n" \
+                      "作者「%s」に連絡してください。", header->infos.titleMsg, header->infos.authorMsg);
     
     PluginLoaderCtx.error.message = errorBuf;
 
@@ -202,16 +202,16 @@ bool     TryToLoadPlugin(Handle process, bool isHomebrew)
     }
 
     if (R_FAILED((res = IFile_GetSize(&plugin, &fileSize))))
-        ctx->error.message = "Couldn't get file size";
+        ctx->error.message = "ファイルサイズを取得できませんでした。";
 
     if (!res && R_FAILED(res = Check_3gx_Magic(&plugin)))
     {
         const char * errors[] = 
         {
-            "Couldn't read file.",
-            "Invalid plugin file\nNot a valid 3GX plugin format!",
-            "Outdated plugin file\nCheck for an updated plugin.",
-            "Outdated plugin loader\nCheck for Luma+ updates."   
+            "ファイルを読み込めませんでした。",
+            "無効なプラグインファイルです\n3GX形式ではありません!",
+            "プラグインが古いです\n新しいものがないか確認してください。",
+            "プラグインローダーが古いです\nLuma+の更新を確認してください。"   
         };
 
         ctx->error.message = errors[R_MODULE(res) == RM_LDR ? R_DESCRIPTION(res) : 0];
@@ -219,11 +219,11 @@ bool     TryToLoadPlugin(Handle process, bool isHomebrew)
 
     // Read header
     if (!res && R_FAILED((res = Read_3gx_Header(&plugin, &fileHeader))))
-        ctx->error.message = "Couldn't read file";
+        ctx->error.message = "ファイルを読み込めませんでした。";
 
     // Check compatibility
     if (!res && fileHeader.infos.compatibility == PLG_COMPAT_EMULATOR) {
-        ctx->error.message = "Plugin is only compatible with emulators";
+        ctx->error.message = "このプラグインはエミュレータ専用です。";
         res = -1;
     }
 
@@ -244,12 +244,12 @@ bool     TryToLoadPlugin(Handle process, bool isHomebrew)
 
     // Set memory region size according to header
     if (!res && R_FAILED((res = MemoryBlock__SetSize(memRegionSizes[fileHeader.infos.memoryRegionSize])))) {
-        ctx->error.message = "Couldn't set memblock size.";
+        ctx->error.message = "メモリブロックのサイズを設定できませんでした。";
     }
     
     // Ensure memory block is mounted
     if (!res && R_FAILED((res = MemoryBlock__IsReady())))
-        ctx->error.message = "Failed to allocate memory.";
+        ctx->error.message = "メモリを確保できませんでした。";
 
     // Plugins will not exceed 5MB so this is fine
     if (!res) {
@@ -259,11 +259,11 @@ bool     TryToLoadPlugin(Handle process, bool isHomebrew)
 
     // Parse rest of header
     if (!res && R_FAILED((res = Read_3gx_ParseHeader(&plugin, header))))
-        ctx->error.message = "Couldn't read file";
+        ctx->error.message = "ファイルを読み込めませんでした。";
 
     // Read embedded save/load functions
     if (!res && R_FAILED((res = Read_3gx_EmbeddedPayloads(&plugin, header))))
-        ctx->error.message = "Invalid save/load payloads.";
+        ctx->error.message = "保存/読み込み用データが無効です。";
     
     // Save exe checksum
     if (!res)
@@ -274,9 +274,9 @@ bool     TryToLoadPlugin(Handle process, bool isHomebrew)
 
     // Read code
     if (!res && R_FAILED(res = Read_3gx_LoadSegments(&plugin, header, ctx->memblock.memblock + sizeof(PluginHeader)))) {
-        if (res == MAKERESULT(RL_PERMANENT, RS_INVALIDARG, RM_LDR, RD_NO_DATA)) ctx->error.message = "This plugin requires a loading function.";
-        else if (res == MAKERESULT(RL_PERMANENT, RS_INVALIDARG, RM_LDR, RD_INVALID_ADDRESS)) ctx->error.message = "This plugin file is corrupted.";
-        else ctx->error.message = "Couldn't read plugin's code";
+        if (res == MAKERESULT(RL_PERMANENT, RS_INVALIDARG, RM_LDR, RD_NO_DATA)) ctx->error.message = "このプラグインには読み込み用関数が必要です。";
+        else if (res == MAKERESULT(RL_PERMANENT, RS_INVALIDARG, RM_LDR, RD_INVALID_ADDRESS)) ctx->error.message = "このプラグインファイルは破損しています。";
+        else ctx->error.message = "プラグインのコードを読み込めませんでした。";
     }
 
     if (R_FAILED(res))
@@ -319,7 +319,7 @@ bool     TryToLoadPlugin(Handle process, bool isHomebrew)
 
         if (R_FAILED((res = svcMapProcessMemoryEx(CUR_PROCESS_HANDLE, procStart, process, procStart, 0x1000, 0))))
         {
-            ctx->error.message = "Couldn't map process";
+            ctx->error.message = "プロセスをマッピングできませんでした。";
             ctx->error.code = res;
             goto exitFail;
         }
