@@ -296,3 +296,76 @@ void MiscellaneousMenu_DeleteUpdates(void)
         }
     }
 }
+
+// Luma+ 1.3.0: automatic deletion of system-update pending titles.
+// Runs in its own low-priority thread: once shortly after boot (so an
+// already-downloaded update nag is removed) and then periodically
+// (in case something downloads pending titles again while running).
+// Only NAND pending titles are touched, exactly like the manual menu
+// above; installed titles, game bodies and saves are never deleted.
+// Everything is best-effort and silent: any failure just retries on
+// the next pass. Controlled by the AUTODELETEUPDATE config bit
+// (default ON, see arm9 config parsing).
+#include "MyThread.h"
+#include "luma_config.h"
+
+static MyThread autoDeleteThread;
+static u8 CTR_ALIGN(0x1000) autoDeleteThreadStack[0x2000];
+
+static bool autoDeleteEnabled(void)
+{
+    s64 out = 0;
+    if (R_FAILED(svcGetSystemInfo(&out, 0x10000, 3)))
+        return false;
+    return ((u32)out >> AUTODELETEUPDATE) & 1;
+}
+
+static void autoDeletePendingOnce(void)
+{
+    if (R_FAILED(amInit()))
+        return;
+
+    u32 num = 0;
+    if (R_SUCCEEDED(AM_GetNumPendingTitles(&num, MEDIATYPE_NAND)) && num > 0)
+    {
+        // Delete in batches until none are left (or a batch makes no
+        // progress, to avoid spinning on a stubborn title).
+        for (u32 pass = 0; pass < 16 && num > 0; pass++)
+        {
+            u32 want = num > MAX_PENDING ? MAX_PENDING : num;
+            u32 read = 0;
+            if (R_FAILED(AM_GetPendingTitleList(&read, pendingIds, want, MEDIATYPE_NAND)) || read == 0)
+                break;
+            u32 deleted = 0;
+            for (u32 i = 0; i < read; i++)
+                if (R_SUCCEEDED(AM_DeletePendingTitle(MEDIATYPE_NAND, pendingIds[i])))
+                    deleted++;
+            if (deleted == 0)
+                break;
+            num = 0;
+            if (R_FAILED(AM_GetNumPendingTitles(&num, MEDIATYPE_NAND)))
+                break;
+        }
+    }
+    amExit();
+}
+
+static void autoDeleteThreadMain(void)
+{
+    // Wait for the system to settle after boot before touching AM.
+    svcSleepThread(20LL * 1000 * 1000 * 1000);
+    while (true)
+    {
+        if (autoDeleteEnabled())
+            autoDeletePendingOnce();
+        // Re-check every 5 minutes.
+        svcSleepThread(300LL * 1000 * 1000 * 1000);
+    }
+}
+
+void UpdateDelete_StartAutoDeleteThread(void)
+{
+    // Low priority, core 1: must never disturb games or the menu.
+    (void)MyThread_Create(&autoDeleteThread, autoDeleteThreadMain,
+                          autoDeleteThreadStack, sizeof(autoDeleteThreadStack), 0x30, 1);
+}
