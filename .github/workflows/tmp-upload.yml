@@ -1,0 +1,16 @@
+name: tmp-upload
+on:
+  push:
+    paths:
+      - 'tmp/**'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload updater-v1.0.3 tmp/LumaPlusUpdater.cia tmp/LumaPlusUpdater-NAND.cia --clobber
