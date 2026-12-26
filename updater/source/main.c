@@ -9,7 +9,8 @@
 //  3. 旧boot.firmを Luma+/バックアップ/ へ退避してから、ZIP内の
 //     boot.firm・Luma+/配下・gm9/・boot.3dsx・config/・cia/ をSDへ展開する。
 //     チート/ とユーザーデータは上書きしない。
-//  4. CTRNAND側 rw/luma/boot.firm も同様にバックアップ後に更新する。
+//  4. CTRNAND側 /boot.firm (ルート。本家Luma3DS Updater方式) も同様に更新する。
+//  rw/luma/ は設定置き場で、boot9strapはそこを読まない。
 //  失敗時は旧boot.firmへロールバックする。
 //
 // ライセンス: GPL-3.0-or-later (Luma+本体と同一)
@@ -31,7 +32,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define UPDATER_VERSION "1.0.6"
+#define UPDATER_VERSION "1.0.7"
 
 // メインスレッドのスタックを拡大する(libctru既定32KBでは、
 // curl/mbedtlsやZIP展開の深い呼び出しで溢れる。v1.0.2実機クラッシュ対策)。
@@ -269,7 +270,7 @@ static bool file_sha256_hex(const char *path, char hex[65], long *sizeOut) {
     return true;
 }
 
-// CTRNAND側 rw/luma/boot.firm のサイズとSHA256(hex)を取得する。
+// CTRNAND側 /boot.firm (ルート) のサイズとSHA256(hex)を取得する。
 // 無ければfalse。診断表示と更新後の読み戻し検証用。
 static bool ctrnand_firm_info(char hex[65], long *sizeOut) {
     FS_Archive archive;
@@ -278,7 +279,7 @@ static bool ctrnand_firm_info(char hex[65], long *sizeOut) {
         return false;
     Handle handle;
     Result res = FSUSER_OpenFile(&handle, archive,
-                                 fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"),
+                                 fsMakePath(PATH_ASCII, "/boot.firm"),
                                  FS_OPEN_READ, 0);
     if (R_FAILED(res)) { FSUSER_CloseArchive(archive); return false; }
     u64 size = 0;
@@ -818,7 +819,7 @@ static bool update_ctrnand(char *err, size_t errSize) {
     // 旧CTRNAND boot.firmをSDへバックアップ
     Handle oldHandle;
     res = FSUSER_OpenFile(&oldHandle, archive,
-                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"),
+                          fsMakePath(PATH_ASCII, "/boot.firm"),
                           FS_OPEN_READ, 0);
     if (R_SUCCEEDED(res)) {
         u64 oldSize = 0;
@@ -834,14 +835,13 @@ static bool update_ctrnand(char *err, size_t errSize) {
         }
         FSFILE_Close(oldHandle);
     }
-    // ディレクトリ作成(既存ならエラー無視)
-    FSUSER_CreateDirectory(archive, fsMakePath(PATH_ASCII, "/rw"), 0);
-    FSUSER_CreateDirectory(archive, fsMakePath(PATH_ASCII, "/rw/luma"), 0);
+    // 本家Luma3DS Updater (KunoichiZ/lumaupdate) と同じく、
+    // CTRNANDルートの /boot.firm を直接置換する。
     // 一時ファイルへ書いてから置換
-    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"));
+    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.tmp"));
     Handle handle;
     res = FSUSER_OpenFile(&handle, archive,
-                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"),
+                          fsMakePath(PATH_ASCII, "/boot.firm.tmp"),
                           FS_OPEN_CREATE | FS_OPEN_WRITE, 0);
     if (R_FAILED(res)) {
         FSUSER_CloseArchive(archive);
@@ -854,29 +854,32 @@ static bool update_ctrnand(char *err, size_t errSize) {
     FSFILE_Close(handle);
     free(data);
     if (R_FAILED(res) || written != (u32)size) {
-        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"));
+        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.tmp"));
         FSUSER_CloseArchive(archive);
         snprintf(err, errSize, "CTRNANDへの書き込みに失敗しました (0x%08lX)", res);
         return false;
     }
     // 旧boot.firmを.bakへ退避してから置換し、失敗したら戻す
-    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"));
+    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.bak"));
     Result bakRes = FSUSER_RenameFile(archive,
-                                      fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"),
+                                      fsMakePath(PATH_ASCII, "/boot.firm"),
                                       archive,
-                                      fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"));
+                                      fsMakePath(PATH_ASCII, "/boot.firm.bak"));
     res = FSUSER_RenameFile(archive,
-                            fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"),
+                            fsMakePath(PATH_ASCII, "/boot.firm.tmp"),
                             archive,
-                            fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+                            fsMakePath(PATH_ASCII, "/boot.firm"));
     if (R_FAILED(res) && R_SUCCEEDED(bakRes)) {
         FSUSER_RenameFile(archive,
-                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"),
+                          fsMakePath(PATH_ASCII, "/boot.firm.bak"),
                           archive,
-                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+                          fsMakePath(PATH_ASCII, "/boot.firm"));
     }
-    if (R_SUCCEEDED(res))
-        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"));
+    if (R_SUCCEEDED(res)) {
+        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.bak"));
+        // v1.0.6まで誤って書いていた rw/luma/boot.firm を掃除する
+        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+    }
     // 書き込みを確定させてから閉じる(確定しないと旧版で起動し得る)
     FSUSER_ControlArchive(archive, ARCHIVE_ACTION_COMMIT_SAVE_DATA,
                           NULL, 0, NULL, 0);
