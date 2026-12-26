@@ -30,7 +30,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define UPDATER_VERSION "1.0.2"
+#define UPDATER_VERSION "1.0.3"
+
+// メインスレッドのスタックを拡大する(libctru既定32KBでは、
+// curl/mbedtlsやZIP展開の深い呼び出しで溢れる。v1.0.2実機クラッシュ対策)。
+u32 __stacksize__ = 512 * 1024;
 // releases/latest は直近の updater-vX.Y.Z を返してしまうため、一覧から
 // 本体タグ(vX.Y.Z)だけを選ぶ。
 #define API_URL "https://api.github.com/repos/d51youkun/LumaPlus/releases?per_page=30"
@@ -173,13 +177,16 @@ static bool copy_file(const char *src, const char *dst) {
     if (slash) { *slash = '\0'; ensure_dir(dir); }
     FILE *out = fopen(dst, "wb");
     if (!out) { fclose(in); return false; }
-    u8 buf[32768];
+    // 大きなバッファはスタックに置かない(32KB確保でスタックオーバーフローした)
+    u8 *buf = malloc(32768);
+    if (!buf) { fclose(in); fclose(out); return false; }
     size_t n;
     bool ok = true;
-    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+    while ((n = fread(buf, 1, 32768, in)) > 0) {
         if (fwrite(buf, 1, n, out) != n) { ok = false; break; }
     }
     if (ferror(in)) ok = false;
+    free(buf);
     fclose(in);
     if (fclose(out) != 0) ok = false;
     return ok;
@@ -459,6 +466,14 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
         snprintf(err, errSize, "ZIPが壊れています");
         return false;
     }
+    // 大きなバッファはヒープへ(スタックオーバーフロー対策)
+    u8 *buf = malloc(32768);
+    if (!buf) {
+        unzClose(zip);
+        snprintf(err, errSize, "メモリが足りません");
+        return false;
+    }
+    bool firmStaged = false; // boot.firmは検証済みtmpへ退避し、最後に置換する
     int done = 0;
     int rc = unzGoToFirstFile(zip);
     while (rc == UNZ_OK) {
@@ -488,6 +503,8 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
             if (slash) { *slash = '\0'; ensure_dir(dir); }
 
             if (unzOpenCurrentFile(zip) != UNZ_OK) {
+                free(buf);
+                if (firmStaged) unlink(TMP_FIRM);
                 unzClose(zip);
                 progress = -1.0f;
                 snprintf(err, errSize, "ZIPの展開に失敗しました (%s)", rel);
@@ -496,17 +513,18 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
             FILE *out = fopen(tmpDst, "wb");
             if (!out) {
                 unzCloseCurrentFile(zip);
+                free(buf);
+                if (firmStaged) unlink(TMP_FIRM);
                 unzClose(zip);
                 progress = -1.0f;
                 snprintf(err, errSize, "SDへ書き込めません (%s)", rel);
                 return false;
             }
-            u8 buf[32768];
             int n;
             bool ok = true;
             char magic[4] = {0};
             size_t total = 0;
-            while ((n = unzReadCurrentFile(zip, buf, sizeof(buf))) > 0) {
+            while ((n = unzReadCurrentFile(zip, buf, 32768)) > 0) {
                 if (total < 4) memcpy(magic + total, buf, 4 - total < (size_t)n ? 4 - total : (size_t)n);
                 total += n;
                 if (fwrite(buf, 1, n, out) != (size_t)n) { ok = false; break; }
@@ -517,20 +535,29 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
             if (isFirm && (total < 100 * 1024 || memcmp(magic, "FIRM", 4) != 0)) ok = false;
             if (!ok) {
                 unlink(tmpDst);
+                free(buf);
+                if (firmStaged) unlink(TMP_FIRM);
                 unzClose(zip);
                 progress = -1.0f;
                 snprintf(err, errSize, "展開に失敗しました (%s)", rel);
                 return false;
             }
-            unlink(dst);
-            if (rename(tmpDst, dst) != 0) {
-                unlink(tmpDst);
-                unzClose(zip);
-                progress = -1.0f;
-                snprintf(err, errSize, "ファイルの置換に失敗しました (%s)", rel);
-                return false;
+            if (isFirm) {
+                // boot.firmはまだ置換しない。全ファイル展開成功後に最後に置換する
+                // (途中で失敗/クラッシュしても旧boot.firmが壊れない)。
+                firmStaged = true;
+            } else {
+                unlink(dst);
+                if (rename(tmpDst, dst) != 0) {
+                    unlink(tmpDst);
+                    free(buf);
+                    if (firmStaged) unlink(TMP_FIRM);
+                    unzClose(zip);
+                    progress = -1.0f;
+                    snprintf(err, errSize, "ファイルの置換に失敗しました (%s)", rel);
+                    return false;
+                }
             }
-            if (isFirm) *firmUpdated = true;
         } else if (rel[0] && isDir) {
             char dst[640];
             snprintf(dst, sizeof(dst), SD_ROOT "%s", rel);
@@ -540,7 +567,22 @@ static bool extract_zip(const char *zipPath, char *err, size_t errSize, bool *fi
         rc = unzGoToNextFile(zip);
     }
     unzClose(zip);
+    free(buf);
     progress = -1.0f;
+    if (firmStaged) {
+        // 旧boot.firmを.bakへ退避してから新boot.firmを置く。
+        // 置換に失敗したら.bakから戻す(boot.firm不在のままにしない)。
+        unlink(SD_ROOT "boot.firm.bak");
+        bool hadOld = rename(SD_ROOT "boot.firm", SD_ROOT "boot.firm.bak") == 0;
+        if (rename(TMP_FIRM, SD_ROOT "boot.firm") != 0) {
+            if (hadOld) rename(SD_ROOT "boot.firm.bak", SD_ROOT "boot.firm");
+            unlink(TMP_FIRM);
+            snprintf(err, errSize, "boot.firmの置換に失敗しました");
+            return false;
+        }
+        unlink(SD_ROOT "boot.firm.bak");
+        *firmUpdated = true;
+    }
     return true;
 }
 
@@ -622,11 +664,24 @@ static bool update_ctrnand(char *err, size_t errSize) {
         snprintf(err, errSize, "CTRNANDへの書き込みに失敗しました (0x%08lX)", res);
         return false;
     }
-    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+    // 旧boot.firmを.bakへ退避してから置換し、失敗したら戻す
+    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"));
+    Result bakRes = FSUSER_RenameFile(archive,
+                                      fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"),
+                                      archive,
+                                      fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"));
     res = FSUSER_RenameFile(archive,
                             fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.tmp"),
                             archive,
                             fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+    if (R_FAILED(res) && R_SUCCEEDED(bakRes)) {
+        FSUSER_RenameFile(archive,
+                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"),
+                          archive,
+                          fsMakePath(PATH_ASCII, "/rw/luma/boot.firm"));
+    }
+    if (R_SUCCEEDED(res))
+        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/rw/luma/boot.firm.bak"));
     FSUSER_CloseArchive(archive);
     if (R_FAILED(res)) {
         snprintf(err, errSize, "CTRNANDのboot.firm置換に失敗しました (0x%08lX)。SD側は更新済みです", res);
