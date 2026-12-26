@@ -1,0 +1,33 @@
+Author: Luma+
+
+Version:
+    Major: 1
+    Minor: 2
+    Revision: 0
+
+Targets:
+
+Title: Luma+ Capture
+
+Summary: Luma+ default plugin with screen recording (all titles)
+
+Description: |
+  Luma+標準プラグイン(画面録画入り)です。
+  全タイトル共通で読み込まれます。
+
+  画面録画: L + 十字キー下 + START で開始、
+  もう一度同じ入力で停止します。
+  動画は SDカード直下の video フォルダに
+  AVI(MJPEG・両画面・15fps・音声なし)で保存されます。
+
+  SELECTキーでチートメニューも開きます。
+  チートtxtの読み込み順は従来通りです。
+
+  Powered by CTRPluginFramework
+  Copyright (c) The Pixellizer Group
+
+Compatibility: Any
+
+MemorySize: 5MiB
+
+UsePrivateMemory: false
