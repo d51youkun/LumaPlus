@@ -12,6 +12,9 @@
 //  4. CTRNAND側 /boot.firm (ルート。本家Luma3DS Updater方式) も同様に更新する。
 //  rw/luma/ は設定置き場で、boot9strapはそこを読まない。
 //  失敗時は旧boot.firmへロールバックする。
+//  フォールバック(v1.0.8): Xボタンでboot.firm単体だけをダウンロードし、
+//  SDルートの sdmc:/boot.firm を直接置換する(旧ファイルはバックアップ)。
+//  本体側へはGodMode9でコピーする手順を画面に案内する。
 //
 // ライセンス: GPL-3.0-or-later (Luma+本体と同一)
 
@@ -32,7 +35,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define UPDATER_VERSION "1.0.7"
+#define UPDATER_VERSION "1.0.8"
 
 // メインスレッドのスタックを拡大する(libctru既定32KBでは、
 // curl/mbedtlsやZIP展開の深い呼び出しで溢れる。v1.0.2実機クラッシュ対策)。
@@ -331,6 +334,13 @@ static void log_diagnostics(void) {
     char ver[32];
     read_current_version(ver, sizeof(ver));
     log_msg("診断 バージョン記録: %s", ver);
+    // GodMode9ペイロードの配置確認(フォールバック手順で使う)
+    if (file_exists(SD_ROOT "Luma+/ペイロード/GodMode9.firm"))
+        log_msg("診断 GodMode9: Luma+/ペイロード/ にあります");
+    else if (file_exists(SD_ROOT "luma/payloads/GodMode9.firm"))
+        log_msg("診断 GodMode9: luma/payloads/ にあります");
+    else
+        log_msg("診断 GodMode9: ペイロードが見つかりません");
 }
 
 // 誤配置フォルダ(sdmc:/LumaPlus-X.Y.Z/)を再帰削除する。
@@ -457,6 +467,8 @@ typedef struct {
     char zipSha256[80];   // hex、無ければ空
     long long zipSize;
     char firmSha256[80];  // boot.firm単体資産のhex、無ければ空
+    char firmUrl[1024];   // boot.firm単体資産のURL、無ければ空
+    long long firmSize;
 } ReleaseInfo;
 
 static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
@@ -510,6 +522,8 @@ static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
         char zipUrl[1024] = "";
         char zipSha256[80] = "";
         char firmSha256[80] = "";
+        char firmUrl[1024] = "";
+        long long firmSize = 0;
         long long zipSize = 0;
         json_t *assets = json_object_get(release, "assets");
         size_t i;
@@ -524,6 +538,8 @@ static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
             if (strcmp(name, "boot.firm") == 0) {
                 if (digest && strncmp(digest, "sha256:", 7) == 0)
                     strncpy(firmSha256, digest + 7, sizeof(firmSha256) - 1);
+                strncpy(firmUrl, url, sizeof(firmUrl) - 1);
+                firmSize = json_integer_value(json_object_get(asset, "size"));
                 continue;
             }
             size_t len = strlen(name);
@@ -539,6 +555,8 @@ static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
         strncpy(info->zipUrl, zipUrl, sizeof(info->zipUrl) - 1);
         strncpy(info->zipSha256, zipSha256, sizeof(info->zipSha256) - 1);
         strncpy(info->firmSha256, firmSha256, sizeof(info->firmSha256) - 1);
+        strncpy(info->firmUrl, firmUrl, sizeof(info->firmUrl) - 1);
+        info->firmSize = firmSize;
         info->zipSize = zipSize;
     }
     json_decref(root);
@@ -549,9 +567,14 @@ static bool fetch_latest(ReleaseInfo *info, char *err, size_t errSize) {
     return true;
 }
 
-static bool download_zip(const ReleaseInfo *info, char *err, size_t errSize) {
-    ensure_dir(BACKUP_DIR);
-    FILE *out = fopen(TMP_ZIP, "wb");
+static bool download_to(const char *url, const char *dst, const char *sha256,
+                        char *err, size_t errSize) {
+    char dir[512];
+    strncpy(dir, dst, sizeof(dir) - 1);
+    dir[sizeof(dir) - 1] = '\0';
+    char *slash = strrchr(dir, '/');
+    if (slash) { *slash = '\0'; ensure_dir(dir); }
+    FILE *out = fopen(dst, "wb");
     if (!out) {
         snprintf(err, errSize, "SDカードに書き込めません (SDが挿さっているか確認)");
         return false;
@@ -561,7 +584,7 @@ static bool download_zip(const ReleaseInfo *info, char *err, size_t errSize) {
     mbedtls_sha256_init(&sink.sha);
     mbedtls_sha256_starts(&sink.sha, 0);
 
-    CURL *curl = make_curl(info->zipUrl);
+    CURL *curl = make_curl(url);
     if (!curl) { fclose(out); snprintf(err, errSize, "通信の初期化に失敗しました"); return false; }
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, file_write_cb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
@@ -578,7 +601,7 @@ static bool download_zip(const ReleaseInfo *info, char *err, size_t errSize) {
     bool closeOk = fclose(out) == 0;
     if (rc != CURLE_OK) {
         mbedtls_sha256_free(&sink.sha);
-        unlink(TMP_ZIP);
+        unlink(dst);
         snprintf(err, errSize, rc == CURLE_ABORTED_BY_CALLBACK
                  ? "ダウンロードを中断しました"
                  : "ダウンロード失敗: %s", curl_easy_strerror(rc));
@@ -586,18 +609,18 @@ static bool download_zip(const ReleaseInfo *info, char *err, size_t errSize) {
     }
     if (httpCode != 200 || !closeOk) {
         mbedtls_sha256_free(&sink.sha);
-        unlink(TMP_ZIP);
+        unlink(dst);
         snprintf(err, errSize, "ダウンロード失敗 (HTTP %ld)", httpCode);
         return false;
     }
-    if (info->zipSha256[0]) {
+    if (sha256 && sha256[0]) {
         u8 hash[32];
         mbedtls_sha256_finish(&sink.sha, hash);
         char hex[65];
         for (int i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", hash[i]);
-        if (strcmp(hex, info->zipSha256) != 0) {
+        if (strcmp(hex, sha256) != 0) {
             mbedtls_sha256_free(&sink.sha);
-            unlink(TMP_ZIP);
+            unlink(dst);
             snprintf(err, errSize, "ファイルの検証(SHA256)に失敗しました。再試行してください");
             return false;
         }
@@ -605,6 +628,91 @@ static bool download_zip(const ReleaseInfo *info, char *err, size_t errSize) {
     }
     mbedtls_sha256_free(&sink.sha);
     return true;
+}
+
+static bool download_zip(const ReleaseInfo *info, char *err, size_t errSize) {
+    ensure_dir(BACKUP_DIR);
+    return download_to(info->zipUrl, TMP_ZIP, info->zipSha256, err, errSize);
+}
+
+// ---------- フォールバック: boot.firmだけSDルートへ ----------
+// 最新リリースのboot.firm単体をダウンロードし、SDルートの
+// sdmc:/boot.firm を直接置換する(別名保存しない)。旧ファイルは
+// Luma+/バックアップ/ へ残す。本体(CTRNAND)へはGodMode9で入れる。
+static bool download_firm_to_sd_root(const ReleaseInfo *info, const char *current,
+                                     char *err, size_t errSize) {
+    if (!info->firmUrl[0]) {
+        snprintf(err, errSize, "このリリースにboot.firm単体がありません");
+        return false;
+    }
+    unlink(TMP_FIRM);
+    if (!download_to(info->firmUrl, TMP_FIRM, info->firmSha256, err, errSize))
+        return false;
+    // FIRMマジックとサイズを確認してから置換する
+    FILE *f = fopen(TMP_FIRM, "rb");
+    char magic[4] = {0};
+    long size = 0;
+    bool ok = false;
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        ok = size >= 100 * 1024 && size <= 4 * 1024 * 1024 &&
+             fread(magic, 1, 4, f) == 4 && memcmp(magic, "FIRM", 4) == 0;
+        fclose(f);
+    }
+    if (!ok) {
+        unlink(TMP_FIRM);
+        snprintf(err, errSize, "ダウンロードしたboot.firmが壊れています");
+        return false;
+    }
+    if (info->firmSize > 0 && size != info->firmSize) {
+        unlink(TMP_FIRM);
+        snprintf(err, errSize, "boot.firmのサイズが一致しません。再試行してください");
+        return false;
+    }
+    // 旧SDルートboot.firmをバックアップ
+    ensure_dir(BACKUP_DIR);
+    char backupPath[256];
+    snprintf(backupPath, sizeof(backupPath), BACKUP_DIR "/boot-%s-backup.firm", current);
+    if (file_exists(SD_ROOT "boot.firm")) {
+        if (copy_file(SD_ROOT "boot.firm", backupPath))
+            log_msg("旧boot.firmをバックアップしました");
+        else
+            log_msg("警告: バックアップに失敗しました");
+    }
+    // SDルートのboot.firmを直接置換(.bak退避、失敗時は戻す)
+    unlink(SD_ROOT "boot.firm.bak");
+    bool hadOld = rename(SD_ROOT "boot.firm", SD_ROOT "boot.firm.bak") == 0;
+    if (rename(TMP_FIRM, SD_ROOT "boot.firm") != 0) {
+        if (hadOld) rename(SD_ROOT "boot.firm.bak", SD_ROOT "boot.firm");
+        unlink(TMP_FIRM);
+        snprintf(err, errSize, "SDルートのboot.firm置換に失敗しました");
+        return false;
+    }
+    unlink(SD_ROOT "boot.firm.bak");
+    sd_commit();
+    // 読み戻して検証
+    char hex[65];
+    long checkSize = 0;
+    if (!file_sha256_hex(SD_ROOT "boot.firm", hex, &checkSize) ||
+        checkSize != size ||
+        (info->firmSha256[0] && strcmp(hex, info->firmSha256) != 0)) {
+        snprintf(err, errSize, "SDルートのboot.firm置換を確認できませんでした");
+        return false;
+    }
+    log_msg("SDルートのboot.firmを置換しました (%ld KB)", checkSize / 1024);
+    return true;
+}
+
+static void log_godmode9_guide(void) {
+    log_msg("本体へはGodMode9で入れてください:");
+    log_msg("1. 電源を切り、STARTを押しながら電源ON");
+    log_msg("2. GodMode9を選んで起動");
+    log_msg("3. [0:] SDCARD の boot.firm でY (コピー)");
+    log_msg("4. [1:] SYSNAND CTRNAND のルートでY");
+    log_msg("   貼り付け→上書き。ロック解除は画面の指示通り");
+    log_msg("5. STARTで再起動し、SELECT起動で表記確認");
 }
 
 // ---------- ZIP展開 ----------
@@ -924,10 +1032,11 @@ int main(int argc, char **argv) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     while (aptMainLoop()) {
-        set_status("A: 最新バージョンを確認   B: 終了");
+        set_status("A: 自動更新  X: boot.firmだけSDルートへ  B: 終了");
         u32 key = wait_key();
         if (key & KEY_B) break;
-        if (!(key & KEY_A)) continue;
+        bool firmOnly = (key & KEY_X) != 0;
+        if (!firmOnly && !(key & KEY_A)) continue;
 
         log_msg("最新リリースを確認中...");
         ReleaseInfo info;
@@ -937,6 +1046,28 @@ int main(int argc, char **argv) {
             continue;
         }
         log_msg("最新版: Luma+ %s (%lld KB)", info.version, info.zipSize / 1024);
+        if (firmOnly) {
+            // フォールバック: boot.firmだけ落としてSDルートを置換し、
+            // 本体へはGodMode9で入れる手順を案内する(v1.0.8)。
+            set_status("boot.firmだけSDルートへ置換しますか?  A: する  B: やめる");
+            key = wait_key();
+            if (!(key & KEY_A)) continue;
+            if (!download_firm_to_sd_root(&info, current, err, sizeof(err))) {
+                log_msg("エラー: %s", err);
+                continue;
+            }
+            char verBuf[64];
+            snprintf(verBuf, sizeof(verBuf), "%s\n", info.version);
+            write_file_atomic(VERSION_FILE, verBuf, strlen(verBuf));
+            sd_commit();
+            strncpy(current, info.version, sizeof(current) - 1);
+            log_diagnostics();
+            log_godmode9_guide();
+            set_status("A: メニューへ戻る  B: 終了");
+            key = wait_key();
+            if (key & KEY_B) break;
+            continue;
+        }
         // バージョン記録だけでなく実物のboot.firm(SD/本体)も
         // リリース資産のハッシュと比較する。記録が最新でも実物が
         // 旧版なら「最新」とは判定しない(v1.0.6、洋平実機報告)。
