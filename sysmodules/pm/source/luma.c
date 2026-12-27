@@ -166,7 +166,7 @@ static void syncOneIconGroup(Handle cacheData, const IconVisibilityGroup *group)
 
         u32 bytesWritten = 0;
         (void)FSFILE_Write(cacheData, &bytesWritten, smdhOffset + SMDH_FLAGS_OFFSET,
-                           &desired, sizeof(desired), FS_WRITE_FLUSH);
+                           &desired, sizeof(desired), 0); // Luma+ 1.5.3: no FLUSH on HOME launch path; close flushes
     }
 }
 
@@ -189,6 +189,14 @@ void syncHomeIconVisibility(u64 menuTitleId)
             isMenu = true;
     if (!isMenu)
         return;
+
+    // Luma+ boot speed: icon visibility only depends on two config bits;
+    // syncing once per boot is enough (HOME relaunches must not rescan SD).
+    static int lastSyncedState = -1;
+    int syncState = (CONFIG(DISABLEESHOP) ? 1 : 0) | (CONFIG(HIDEHEALTHANDSAFETY) ? 2 : 0);
+    if (syncState == lastSyncedState)
+        return;
+    lastSyncedState = syncState;
 
     static const u64 eshopIconTitleIds[] = {
         0x0004001000020900ULL, // tiger JPN
