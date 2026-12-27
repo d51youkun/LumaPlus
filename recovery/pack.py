@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""復旧パック v1.1.0: 通常GodMode9 + CTRNAND boot.firm置き換え。"""
+"""復旧パック v1.2.0: 通常GodMode9 + CTRNAND boot.firm置き換え。"""
 import hashlib, zipfile
 from pathlib import Path
 CFW = Path(__file__).resolve().parent.parent
-VERSION = "1.1.0"
-SCRIPT = r'''# Luma+ CTRNAND boot.firm fix v1.1.0
+VERSION = "1.2.0"
+SCRIPT = r'''# Luma+ CTRNAND boot.firm fix v1.2.0
 set SUCCESSMSG "完了しました。再起動してください。"
-echo "================================\n  本体boot.firmをLuma+へ v1.1.0\n================================\n本体(CTRNAND)ルートのboot.firmを\nSDルートのLuma+ boot.firmで\n置き換えます。\nInjectAllが毎回出る問題用です。"
+echo "================================\n  本体boot.firmをLuma+へ v1.2.0\n================================\n本体(CTRNAND)ルートのboot.firmを\nSDルートのLuma+ boot.firmで\n置き換えます。\nInjectAllが毎回出る問題用です。"
 if not find 0:/boot.firm NULL
 echo "エラー: SDルートにboot.firmがありません。中止しました。"
 goto done
@@ -33,6 +33,8 @@ echo "本体boot.firmをLuma+に置き換えました。\nハッシュ確認OK:\
 '''
 README = f"""# Luma+ 復旧パック v{VERSION}
 
+Luma+ 1.5.16向け復旧パック(2026-12-27書き直し)。
+Macの「書類/3DS復旧用」フォルダは、このZIPの中身で置き換えてください(日付が古いものは使わない)。
 起動のたびにInjectAll(GodMode9)が出て失敗してHOMEへ行く問題用。
 **実機未確認**
 
@@ -63,6 +65,7 @@ def main():
     gm9 = (CFW/"dist/SD/Luma+/ペイロード/GodMode9.firm").read_bytes()
     files = {
         "README.md": README.encode(),
+        "バージョン.txt": "復旧パック v1.2.0 / Luma+ 1.5.16向け / 2026-12-27\n".encode(),
         "boot.firm": boot,
         "iderped.firm": boot,
         "Luma+/ペイロード/GodMode9.firm": gm9,

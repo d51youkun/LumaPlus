@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""recovery-v1.1.0 リリース: 一時workflow経由で資産を上げる。"""
+"""recovery-v1.2.0 リリース: 一時workflow経由で資産を上げる。"""
 import base64
 import hashlib
 import importlib.util
@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CFW = ROOT.parent
 REPO = "d51youkun/LumaPlus"
-TAG = "recovery-v1.1.0"
-TMP = "tmp-recovery110"
+TAG = "recovery-v1.2.0"
+TMP = "tmp-recovery120"
 WF = ".github/workflows/tmp-upload-recovery110.yml"
 
 spec = importlib.util.spec_from_file_location(
@@ -20,7 +20,7 @@ gh = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gh)
 call = gh.call
 
-NOTES = """起動のたびInjectAllが出る問題用。実機未確認。
+NOTES = """Luma+ 1.5.16向けに書き直し(2026-12-27)。Macの「書類/3DS復旧用」はこの中身で置き換え。起動のたびInjectAllが出る問題用。実機未確認。
 
 - 通常のGodMode9ペイロードを Luma+/ペイロード と luma/payloads 両方へ同梱(START→チェインローダーでGodMode9を選べる)
 - gm9/scripts/LumaPlus-FixCtrnand.gm9: 本体(CTRNAND)ルートのboot.firmをSDのLuma+ 1.5.16で置き換え、旧本体boot.firm退避+ハッシュ照合
@@ -41,7 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{{{ secrets.GITHUB_TOKEN }}}}
         run: |
-          gh release create {TAG} {TMP}/RecoveryPack-1.1.0.zip {TMP}/GodMode9.firm {TMP}/LumaPlus-FixCtrnand.gm9 --title "復旧パック v1.1.0 通常GodMode9+本体boot.firm置き換え" --notes-file {TMP}/notes.md
+          gh release create {TAG} {TMP}/RecoveryPack-1.2.0.zip {TMP}/GodMode9.firm {TMP}/LumaPlus-FixCtrnand.gm9 --title "復旧パック v1.2.0 通常GodMode9+本体boot.firm置き換え" --notes-file {TMP}/notes.md
 """
 
 def blob(data: bytes) -> str:
@@ -66,11 +66,11 @@ def commit_files(files: dict, message: str, delete=()):
 
 
 def main():
-    zip_path = CFW / "recovery/RecoveryPack-1.1.0.zip"
+    zip_path = CFW / "recovery/RecoveryPack-1.2.0.zip"
     with zipfile.ZipFile(zip_path) as z:
         script = z.read("gm9/scripts/LumaPlus-FixCtrnand.gm9")
     assets = {
-        f"{TMP}/RecoveryPack-1.1.0.zip": zip_path.read_bytes(),
+        f"{TMP}/RecoveryPack-1.2.0.zip": zip_path.read_bytes(),
         f"{TMP}/GodMode9.firm": (CFW / "dist/SD/Luma+/ペイロード/GodMode9.firm").read_bytes(),
         f"{TMP}/LumaPlus-FixCtrnand.gm9": script,
         f"{TMP}/notes.md": NOTES.encode(),
@@ -80,7 +80,7 @@ def main():
     }
     for p, d in assets.items():
         print(p, len(d), hashlib.sha256(d).hexdigest()[:12])
-    commit_files(assets, "復旧パック v1.1.0 通常GodMode9+CTRNAND boot.firm置き換え")
+    commit_files(assets, "復旧パック v1.2.0 通常GodMode9+CTRNAND boot.firm置き換え")
     call("POST", f"/repos/{REPO}/actions/workflows/tmp-upload-recovery110.yml/dispatches", {"ref": "main"})
     print("dispatched")
     for _ in range(60):
@@ -98,7 +98,7 @@ def main():
     print("release", rel["html_url"])
     for a in rel["assets"]:
         print(" asset", a["name"], a["size"], a.get("digest"))
-    commit_files({}, "一時workflow/tmp削除 (recovery110)",
+    commit_files({}, "一時workflow/tmp削除 (recovery120)",
                  delete=[p for p in assets if p.startswith(TMP + "/")] + [WF])
     print("cleaned")
 
