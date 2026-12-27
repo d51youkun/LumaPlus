@@ -699,6 +699,22 @@ static bool parseIniBuffer(void)
         if (!seenAutoDeleteUpdateKey) configData.config |= 1u << AUTODELETEUPDATE;
         if (!seenBlockUpdateNotifyKey) configData.config |= 1u << BLOCKUPDATENOTIFY;
         if (!seenCaptureKey) configData.config |= 1u << ENABLECAPTURE;
+        // Luma+ 1.5.2: ini written by an older version has no screen
+        // filter keys, leaving gamma/contrast at 0. Gamma 0 makes the
+        // whole LUT white (washed-out HOME) and forces a filter restore
+        // at boot. Treat 0 / out-of-range as the neutral 1.0 default;
+        // explicit in-range values are kept as-is.
+        ScreenFiltersCfgData *filters[2] = { &configData.topScreenFilter, &configData.bottomScreenFilter };
+        for (u32 f = 0; f < 2; f++) {
+            if (filters[f]->cct < 1000 || filters[f]->cct > 25100)
+                filters[f]->cct = 6500;
+            for (u32 ch = 0; ch < 3; ch++) {
+                if (filters[f]->gammaEnc[ch] == 0 || filters[f]->gammaEnc[ch] > 4 * FLOAT_CONV_MULT)
+                    filters[f]->gammaEnc[ch] = FLOAT_CONV_MULT;
+                if (filters[f]->contrastEnc[ch] == 0 || filters[f]->contrastEnc[ch] > 8 * FLOAT_CONV_MULT)
+                    filters[f]->contrastEnc[ch] = FLOAT_CONV_MULT;
+            }
+        }
     }
     return ok;
 }
@@ -883,14 +899,16 @@ bool readConfig(void)
         configData.formatVersionMajor = CONFIG_VERSIONMAJOR;
         configData.formatVersionMinor = CONFIG_VERSIONMINOR;
         configData.config |= 1u << PATCHVERSTRING;
-        configData.config |= (1u << AUTODELETEUPDATE) | (1u << BLOCKUPDATENOTIFY) | (1u << ENABLECAPTURE); // Luma+: default ON
-        configData.splashDurationMsec = 500; // Luma+: fast boot
+        configData.config |= (1u << AUTODELETEUPDATE) | (1u << BLOCKUPDATENOTIFY) | (1u << ENABLECAPTURE) | (1u << PATCHGAMES); // Luma+: default ON (game patching is fail-safe)
+        configData.multiConfig |= 3u << (2 * NEWCPU); // Luma+: New 3DS clock+L2 default ON
+        configData.pluginLoaderFlags |= 1u; // Luma+: plugin loader default ON (CTGP-7)
+        configData.splashDurationMsec = 0; // Luma+: fast boot, no splash wait
         configData.hbldr3dsxTitleId = HBLDR_DEFAULT_3DSX_TID;
         configData.rosalinaMenuCombo = 1u << 9 | 1u << 7 | 1u << 2; // L+Start+Select
         configData.topScreenFilter.cct = 6500; // default temp, no-op
         for (u32 ch = 0; ch < 3; ch++) {
-            configData.topScreenFilter.gammaEnc[ch] = 1 * FLOAT_CONV_MULT; // 1.0f
-            configData.topScreenFilter.contrastEnc[ch] = 1 * FLOAT_CONV_MULT; // 1.0f
+            configData.topScreenFilter.gammaEnc[ch] = (u32)(1.1f * FLOAT_CONV_MULT); // Luma+: vivid default
+            configData.topScreenFilter.contrastEnc[ch] = (u32)(1.05f * FLOAT_CONV_MULT); // Luma+: vivid default
         }
         configData.bottomScreenFilter = configData.topScreenFilter;
         configData.autobootTwlTitleId = AUTOBOOT_DEFAULT_TWL_TID;
@@ -1380,5 +1398,5 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
     }
 
     while(HID_PAD & PIN_BUTTONS);
-    wait(2000ULL);
+    wait(200ULL); // Luma+: was 2s
 }
