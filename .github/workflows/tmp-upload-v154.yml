@@ -1,0 +1,29 @@
+name: tmp-upload-v154
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: assemble and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat tmp-v154/zip-* | base64 -d > LumaPlus-1.5.4.zip
+          cat tmp-v154/firm-* | base64 -d > boot.firm
+          cat tmp-v154/cia-* | base64 -d > FBI-JP.cia
+          sha256sum LumaPlus-1.5.4.zip boot.firm FBI-JP.cia
+          cat > notes.md <<'EOF'
+          Luma+ 1.5.4（実機未確認）
+
+          - 不要機能を削除: eショップ無効化/非表示、ソフト更新遮断(nim遮断・固まる原因)、待機データ自動削除(アプリ化済み)。設定項目も整理、旧iniキーは無視
+          - eショップはLuma Switcher注入先として使用可、アイコン表示復帰
+          - 画面フィルター既定オフ、VBlank待ち上限、ゲームパッチのシステムタイトル探索廃止
+          - 画面録画中LED赤、終了で復帰
+          - 日本語化・チート・SD保護・高速化は維持
+
+          手動更新: boot.firm単体をSDルートとCTRNANDルートの両方へ置き換え、SELECT起動でLuma+ 1.5.4表記を確認してください。
+          EOF
+          gh release create v1.5.4 LumaPlus-1.5.4.zip boot.firm FBI-JP.cia --title "Luma+ 1.5.4" --notes-file notes.md
