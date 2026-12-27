@@ -129,6 +129,16 @@ static inline bool IsApplicationId(u64 tid)
     return (tid >> 32) == 0x00040000;
 }
 
+// Luma+ 1.5.3: system titles (00040010) and applets/HOME (00040030)
+// are on the boot path; external code/exheader lookups there mean
+// several SD opens per title before HOME appears. Game patching is
+// for applications, so skip those categories entirely.
+static inline bool IsSystemTitleId(u64 tid)
+{
+    u32 category = (u32)(tid >> 32);
+    return category == 0x00040010 || category == 0x00040030;
+}
+
 static inline bool IsSysmoduleCxiCookie(u64 programHandle)
 {
     return (programHandle >> 32) == (SYSMODULE_CXI_COOKIE_MASK >> 32);
@@ -190,6 +200,8 @@ static Result loadCode(const ExHeader_Info *exhi, u64 programHandle, const prog_
         // Require both "load external FIRM & modules" and "patch games" for sysmodules
         if (IsSysmoduleId(titleId))
             codeLoadedExternally = CONFIG(LOADEXTFIRMSANDMODULES);
+        else if (IsSystemTitleId(titleId))
+            codeLoadedExternally = false;
         else
             codeLoadedExternally = true;
     }
@@ -361,6 +373,8 @@ static Result GetProgramInfoImpl(ExHeader_Info *exheaderInfo, u64 programHandle)
             // Require both "load external FIRM & modules" and "patch games" for sysmodules
             if (IsSysmoduleId(originalTitleId))
                 exhLoadedExternally = CONFIG(LOADEXTFIRMSANDMODULES);
+            else if (IsSystemTitleId(originalTitleId))
+                exhLoadedExternally = false;
             else
                 exhLoadedExternally = true;
         }
