@@ -1,0 +1,14 @@
+name: tmp-upload-youtube100
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create youtube-v1.0.0 tmp-youtube100/YouTube.cia tmp-youtube100/YouTube.3dsx --title "YouTube v1.0.0 (3DS用自作アプリ)" --notes-file tmp-youtube100/notes.md
