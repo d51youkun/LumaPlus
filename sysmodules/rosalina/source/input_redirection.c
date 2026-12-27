@@ -417,6 +417,47 @@ static Result InputRedirection_DoUndoHidPatches(Handle processHandle, bool doPat
     return res;
 }
 
+// Luma+ screen share: browser input -> remote HID slots.
+static bool remoteHomeHeld = false;
+
+void InputRedirection_SetRemote(u32 buttons, int cx, int cy, int tx, int ty)
+{
+    u32 *remote = PA_FROM_VA_PTR(hidData);
+    remote += 5; // remote hid, remote ts, remote circle
+    remote[0] = (~buttons) & 0xFFF; // active-low; 0xFFF = local passthrough
+    if (tx >= 0 && ty >= 0)
+    {
+        u32 sx = (u32)(tx > 319 ? 319 : tx) * 0xFFF / 319;
+        u32 sy = (u32)(ty > 239 ? 239 : ty) * 0xFFF / 239;
+        remote[1] = 0x01000000 | (sy << 12) | sx;
+    }
+    else
+        remote[1] = 0x02000000;
+    if (cx == 0 && cy == 0)
+        remote[2] = 0x007FF7FF;
+    else
+    {
+        int x = 0x7FF + cx * 0x5D0 / 100;
+        int y = 0x7FF + cy * 0x5D0 / 100;
+        if (x < 0) x = 0;
+        if (x > 0xFFF) x = 0xFFF;
+        if (y < 0) y = 0;
+        if (y > 0xFFF) y = 0xFFF;
+        remote[2] = (u32)x | ((u32)y << 12);
+    }
+    bool home = (buttons & (1u << 16)) != 0;
+    if (home && !remoteHomeHeld)
+        srvPublishToSubscriber(0x204, 0);
+    else if (!home && remoteHomeHeld)
+        srvPublishToSubscriber(0x205, 0);
+    remoteHomeHeld = home;
+}
+
+void InputRedirection_ClearRemote(void)
+{
+    InputRedirection_SetRemote(0, 0, 0, -1, -1);
+}
+
 Result InputRedirection_Disable(s64 timeout)
 {
     if(!inputRedirectionEnabled)

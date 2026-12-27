@@ -141,6 +141,7 @@ $(OUTPUT).elf	:	$(OFILES)
 draw.o: CFLAGS += -O3
 capture.o: CFLAGS += -O3
 capture_jpeg.o: CFLAGS += -O3
+screenshare.o: CFLAGS += -O3
 
 $(OFILES_SRC)	: $(HFILES_BIN)
 

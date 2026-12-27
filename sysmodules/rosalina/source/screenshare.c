@@ -1,0 +1,588 @@
+/* Luma+ screen share & web control (see screenshare.h).
+ *
+ * The menu thread grabs both framebuffers (raw column copy via
+ * kernel backdoor, same as recording) at ~5 fps; a low-priority
+ * thread converts + JPEG-encodes and POSTs each frame over plain
+ * HTTP to the relay Worker (3dsweb.by-youhei.workers.dev). The
+ * POST response carries the current browser input state, which is
+ * fed into the existing InputRedirection HID/IR patches, so any
+ * title (HOME, games) can be operated from the browser.
+ * Passwordless per user request; sharing only runs while toggled
+ * on and auto-stops after 30 minutes (Worker free-quota guard:
+ * ~5 requests/sec while sharing).
+ *
+ * GPL-3.0-or-later, same as the rest of Luma+.
+ */
+
+#include <3ds.h>
+#include <stdio.h>
+#include <string.h>
+#include <arpa/inet.h>
+#include "screenshare.h"
+#include "capture_jpeg.h"
+#include "draw.h"
+#include "fmt.h"
+#include "input_redirection.h"
+#include "menu.h"
+#include "minisoc.h"
+#include "MyThread.h"
+#include "qrcodegen.h"
+#include "sock_util.h"
+#include "utils.h"
+
+#define SS_WIDTH     400
+#define SS_HEIGHT    480
+#define SS_QUALITY   72
+#define SS_INTERVAL_MS 200
+#define SS_MAX_MS    (30 * 60 * 1000)
+#define SS_COMBO     (KEY_L | KEY_R | KEY_DDOWN)
+#define SS_HOST      "3dsweb.by-youhei.workers.dev"
+#define SS_URL       "https://3dsweb.by-youhei.workers.dev/"
+
+#define SS_RAW_TOP   (400 * 240 * 4)
+#define SS_RAW_SIZE  ((400 + 320) * 240 * 4)
+#define SS_RGB_SIZE  (SS_WIDTH * SS_HEIGHT * 3)
+#define SS_JPG_CAP   (256 * 1024)
+// System-region memory like capture (0x0E000000); 0x0F000000 is free.
+#define SS_MEM_ADDR  0x0F000000
+#define SS_MEM_SIZE  ((SS_RAW_SIZE + SS_RGB_SIZE + SS_JPG_CAP + 0xFFF) & ~0xFFFu)
+
+static u8 *ssRaw, *ssRgb, *ssJpg;
+static bool ssMemReady = false;
+static volatile bool ssActive = false;
+static volatile int ssSlotState = 0; // 0 free, 1 ready, 2 sending
+static u32 ssSlotFormat[2];
+static volatile u32 ssFramesSent = 0;
+static volatile u32 ssErrors = 0;
+static char ssStatus[96] = "";
+static bool ssInfoRequested = false;
+static bool ssWeStartedInput = false;
+static u64 ssStartMs = 0;
+static u64 ssNextGrabMs = 0;
+static bool ssComboWasHeld = false;
+static u32 ssComboHeldSince = 0;
+static u32 ssRelayIp = 0; // network byte order, 0 = unresolved
+
+static MyThread ssThread;
+static u8 CTR_ALIGN(0x1000) ssThreadStack[0x8000];
+static bool ssThreadStarted = false;
+static Handle ssWakeEvent = 0;
+
+static u64 ssNowMs(void)
+{
+    return svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000);
+}
+
+bool ScreenShare_IsActive(void) { return ssActive; }
+
+bool ScreenShare_InfoRequested(void)
+{
+    bool r = ssInfoRequested;
+    ssInfoRequested = false;
+    return r;
+}
+
+// ---------- framebuffer grab (kernel backdoor, like capture) ----------
+
+#define KERNPA2VA(a) ((a) + (GET_VERSION_MINOR(osGetKernelVersion()) < 44 ? 0xD0000000 : 0xC0000000))
+static const u8 ssFormatSizes[5] = { 4, 3, 2, 2, 2 };
+
+typedef struct { u8 *raw; u32 format[2]; } SsKernelArgs;
+
+static void ssCopyScreenRaw(u8 *raw, bool top, int width, u32 *formatOut)
+{
+    u32 format = (top ? GPU_FB_TOP_FMT : GPU_FB_BOTTOM_FMT) & 7;
+    u32 stride = top ? GPU_FB_TOP_STRIDE : GPU_FB_BOTTOM_STRIDE;
+    u32 pa = Draw_GetCurrentFramebufferAddress(top, true);
+    const u8 *base = (const u8 *)KERNPA2VA(pa);
+    u32 bpp = ssFormatSizes[format];
+    *formatOut = format;
+    for (int x = 0; x < width; x++)
+        memcpy(raw + x * 240 * 4, base + x * stride, 240 * bpp);
+}
+
+static void ssKernelMain(SsKernelArgs *args)
+{
+    ssCopyScreenRaw(args->raw, true, 400, &args->format[0]);
+    ssCopyScreenRaw(args->raw + SS_RAW_TOP, false, 320, &args->format[1]);
+}
+
+static void ssConvertPixel(u8 *dst, const u8 *src, u32 format)
+{
+    switch (format)
+    {
+        case 0: dst[0] = src[3]; dst[1] = src[2]; dst[2] = src[1]; break;
+        case 1: dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; break;
+        case 2:
+        {
+            u16 c = src[0] | (src[1] << 8);
+            u32 r = (c >> 11) & 0x1F, g = (c >> 5) & 0x3F, b = c & 0x1F;
+            dst[0] = (r << 3) | (r >> 2); dst[1] = (g << 2) | (g >> 4);
+            dst[2] = (b << 3) | (b >> 2);
+            break;
+        }
+        case 3:
+        {
+            u16 c = src[0] | (src[1] << 8);
+            u32 r = (c >> 11) & 0x1F, g = (c >> 6) & 0x1F, b = (c >> 1) & 0x1F;
+            dst[0] = (r << 3) | (r >> 2); dst[1] = (g << 3) | (g >> 2);
+            dst[2] = (b << 3) | (b >> 2);
+            break;
+        }
+        default:
+        {
+            u16 c = src[0] | (src[1] << 8);
+            u32 r = (c >> 12) & 0xF, g = (c >> 8) & 0xF, b = (c >> 4) & 0xF;
+            dst[0] = (r << 4) | r; dst[1] = (g << 4) | g; dst[2] = (b << 4) | b;
+            break;
+        }
+    }
+}
+
+static void ssConvertRawScreen(u8 *rgb, const u8 *raw, u32 format,
+                               int width, int dstX, int dstY)
+{
+    u32 bpp = ssFormatSizes[format];
+    for (int x = 0; x < width; x++)
+    {
+        const u8 *col = raw + x * 240 * 4;
+        u8 *dst = rgb + (dstY * SS_WIDTH + dstX + x) * 3;
+        for (int y = 0; y < 240; y++, dst += SS_WIDTH * 3)
+            ssConvertPixel(dst, col + (239 - y) * bpp, format);
+    }
+}
+
+static void ssConvertRawFrame(u8 *rgb, const u8 *raw, const u32 format[2])
+{
+    for (int y = 240; y < SS_HEIGHT; y++)
+    {
+        memset(rgb + (y * SS_WIDTH) * 3, 0, 40 * 3);
+        memset(rgb + (y * SS_WIDTH + 360) * 3, 0, 40 * 3);
+    }
+    ssConvertRawScreen(rgb, raw, format[0], 400, 0, 0);
+    ssConvertRawScreen(rgb, raw + SS_RAW_TOP, format[1], 320, 40, 240);
+}
+
+// ---------- DNS (minimal A query; minisoc has no gethostbyname) ----------
+
+static u32 ssResolve(const char *host)
+{
+    static const u32 resolvers[2] = { 0x01010101, 0x08080808 }; // 1.1.1.1, 8.8.8.8 (host order bytes)
+    u8 query[512];
+    int qlen = 0;
+    u16 id = (u16)(svcGetSystemTick() & 0xFFFF);
+    query[qlen++] = id >> 8; query[qlen++] = id & 0xFF;
+    query[qlen++] = 0x01; query[qlen++] = 0x00; // RD
+    query[qlen++] = 0; query[qlen++] = 1;       // QDCOUNT
+    query[qlen++] = 0; query[qlen++] = 0;
+    query[qlen++] = 0; query[qlen++] = 0;
+    query[qlen++] = 0; query[qlen++] = 0;
+    const char *p = host;
+    while (*p)
+    {
+        const char *dot = strchr(p, '.');
+        int len = dot ? (int)(dot - p) : (int)strlen(p);
+        query[qlen++] = (u8)len;
+        memcpy(query + qlen, p, len); qlen += len;
+        p += len + (dot ? 1 : 0);
+    }
+    query[qlen++] = 0;
+    query[qlen++] = 0; query[qlen++] = 1; // A
+    query[qlen++] = 0; query[qlen++] = 1; // IN
+
+    for (int r = 0; r < 2; r++)
+    {
+        int sock = socSocket(AF_INET, SOCK_DGRAM, 0);
+        if (sock < 0)
+            continue;
+        struct sockaddr_in addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(53);
+        addr.sin_addr.s_addr = htonl(resolvers[r]);
+        u32 result = 0;
+        if (socSendto(sock, query, qlen, 0, (struct sockaddr *)&addr, sizeof(addr)) == qlen)
+        {
+            struct pollfd pfd = { .fd = sock, .events = POLLIN };
+            if (socPoll(&pfd, 1, 3000) > 0 && (pfd.revents & POLLIN))
+            {
+                u8 resp[512];
+                int n = socRecvfrom(sock, resp, sizeof(resp), 0, NULL, 0);
+                if (n > 12)
+                {
+                    int qd = (resp[4] << 8) | resp[5];
+                    int an = (resp[6] << 8) | resp[7];
+                    int off = 12;
+                    for (int i = 0; i < qd && off < n; i++)
+                    {
+                        while (off < n && resp[off])
+                            off += (resp[off] & 0xC0) == 0xC0 ? 2 : resp[off] + 1;
+                        if (off < n && resp[off] == 0) off++;
+                        off += 4;
+                    }
+                    for (int i = 0; i < an && off + 10 <= n; i++)
+                    {
+                        while (off < n && resp[off])
+                            off += (resp[off] & 0xC0) == 0xC0 ? 2 : resp[off] + 1;
+                        if (off < n && resp[off] == 0) off++;
+                        if (off + 10 > n) break;
+                        int type = (resp[off] << 8) | resp[off + 1];
+                        int rdlen = (resp[off + 8] << 8) | resp[off + 9];
+                        off += 10;
+                        if (type == 1 && rdlen == 4 && off + 4 <= n)
+                        {
+                            memcpy(&result, resp + off, 4);
+                            break;
+                        }
+                        off += rdlen;
+                    }
+                }
+            }
+        }
+        socClose(sock);
+        if (result)
+            return result;
+    }
+    return 0;
+}
+
+// ---------- relay HTTP ----------
+
+static bool ssSendAll(int fd, const void *buf, u32 len)
+{
+    const u8 *p = buf;
+    while (len)
+    {
+        ssize_t n = socSend(fd, p, len, 0);
+        if (n <= 0)
+            return false;
+        p += n; len -= n;
+    }
+    return true;
+}
+
+static int ssJsonInt(const char *json, const char *key, int fallback)
+{
+    const char *p = strstr(json, key);
+    if (!p)
+        return fallback;
+    p = strchr(p, ':');
+    if (!p)
+        return fallback;
+    p++;
+    while (*p == ' ') p++;
+    int sign = 1, val = 0;
+    if (*p == '-') { sign = -1; p++; }
+    if (*p < '0' || *p > '9')
+        return fallback;
+    while (*p >= '0' && *p <= '9')
+        val = val * 10 + (*p++ - '0');
+    return sign * val;
+}
+
+// POST one JPEG; on success apply input from the JSON response.
+static bool ssPostFrame(const u8 *jpg, u32 jpgSize)
+{
+    if (!ssRelayIp)
+        ssRelayIp = ssResolve(SS_HOST);
+    if (!ssRelayIp)
+        return false;
+    int sock = socSocket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0)
+        return false;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(80);
+    addr.sin_addr.s_addr = ssRelayIp;
+    bool ok = false;
+    if (socConnect(sock, (struct sockaddr *)&addr, sizeof(addr)) == 0)
+    {
+        char hdr[256];
+        int hlen = sprintf(hdr,
+            "POST /api/frame HTTP/1.1\r\nHost: %s\r\n"
+            "Content-Type: image/jpeg\r\nContent-Length: %lu\r\n"
+            "Connection: close\r\n\r\n", SS_HOST, (unsigned long)jpgSize);
+        if (ssSendAll(sock, hdr, hlen) && ssSendAll(sock, jpg, jpgSize))
+        {
+            char resp[1024];
+            int total = 0;
+            while (total < (int)sizeof(resp) - 1)
+            {
+                struct pollfd pfd = { .fd = sock, .events = POLLIN };
+                if (socPoll(&pfd, 1, 3000) <= 0)
+                    break;
+                ssize_t n = socRecv(sock, resp + total, sizeof(resp) - 1 - total, 0);
+                if (n <= 0)
+                    break;
+                total += n;
+                resp[total] = 0;
+                if (strstr(resp, "\r\n\r\n") && strchr(resp, '}'))
+                    break;
+            }
+            resp[total] = 0;
+            const char *body = strstr(resp, "\r\n\r\n");
+            if (body && strstr(resp, " 200"))
+            {
+                int b = ssJsonInt(body, "\"b\"", 0);
+                int cx = ssJsonInt(body, "\"cx\"", 0);
+                int cy = ssJsonInt(body, "\"cy\"", 0);
+                int tx = ssJsonInt(body, "\"tx\"", -1);
+                int ty = ssJsonInt(body, "\"ty\"", -1);
+                InputRedirection_SetRemote((u32)b, cx, cy, tx, ty);
+                ok = true;
+            }
+        }
+    }
+    socClose(sock);
+    if (!ok)
+        ssRelayIp = 0; // re-resolve next time (IP may have rotated)
+    return ok;
+}
+
+static void ssThreadMain(void)
+{
+    while (!preTerminationRequested)
+    {
+        if (!ssActive)
+        {
+            svcSleepThread(100 * 1000 * 1000LL);
+            continue;
+        }
+        svcWaitSynchronization(ssWakeEvent, 500 * 1000 * 1000LL);
+        svcClearEvent(ssWakeEvent);
+        if (!ssActive || ssSlotState != 1)
+            continue;
+        ssSlotState = 2;
+        ssConvertRawFrame(ssRgb, ssRaw, ssSlotFormat);
+        u32 jpgSize = CaptureJpeg_Encode(ssRgb, SS_WIDTH, SS_HEIGHT,
+                                         SS_QUALITY, ssJpg, SS_JPG_CAP);
+        ssSlotState = 0;
+        if (jpgSize && ssActive)
+        {
+            if (ssPostFrame(ssJpg, jpgSize))
+            {
+                ssFramesSent++;
+                strcpy(ssStatus, "共有中");
+            }
+            else
+            {
+                ssErrors++;
+                strcpy(ssStatus, "中継に接続できません(Wi-Fi確認)");
+                svcSleepThread(1000 * 1000 * 1000LL);
+            }
+        }
+    }
+}
+
+// ---------- start / stop ----------
+
+static bool ssAllocMem(void)
+{
+    if (ssMemReady)
+        return true;
+    u32 tmp;
+    Result res = svcControlMemoryEx(&tmp, SS_MEM_ADDR, 0, SS_MEM_SIZE,
+                                    MEMOP_ALLOC | MEMOP_REGION_SYSTEM,
+                                    MEMPERM_READWRITE, true);
+    if (R_FAILED(res))
+        return false;
+    ssRaw = (u8 *)SS_MEM_ADDR;
+    ssRgb = ssRaw + SS_RAW_SIZE;
+    ssJpg = ssRgb + SS_RGB_SIZE;
+    ssMemReady = true;
+    return true;
+}
+
+static bool ssStartInput(void)
+{
+    if (inputRedirectionEnabled)
+    {
+        ssWeStartedInput = false;
+        return true;
+    }
+    s64 dummy;
+    bool isN3DS = svcGetSystemInfo(&dummy, 0x10001, 0) == 0;
+    bool reg;
+    if (R_FAILED(srvIsServiceRegistered(&reg, "soc:U")) || !reg)
+        return false;
+    if (isN3DS && (R_FAILED(srvIsServiceRegistered(&reg, "ir:rst")) || !reg))
+        return false;
+    Result res = InputRedirection_DoOrUndoPatches();
+    if (R_FAILED(res))
+        return false;
+    res = svcCreateEvent(&inputRedirectionThreadStartedEvent, RESET_STICKY);
+    if (R_SUCCEEDED(res))
+    {
+        inputRedirectionCreateThread();
+        res = svcWaitSynchronization(inputRedirectionThreadStartedEvent,
+                                     10 * 1000 * 1000 * 1000LL);
+        if (res == 0)
+            res = (Result)inputRedirectionStartResult;
+        inputRedirectionStartResult = 0;
+    }
+    if (res != 0)
+    {
+        svcCloseHandle(inputRedirectionThreadStartedEvent);
+        InputRedirection_DoOrUndoPatches();
+        inputRedirectionEnabled = false;
+        return false;
+    }
+    ssWeStartedInput = true;
+    return true;
+}
+
+static void ssStop(void)
+{
+    ssActive = false;
+    InputRedirection_ClearRemote();
+    if (ssWeStartedInput)
+    {
+        InputRedirection_Disable(5 * 1000 * 1000 * 1000LL);
+        ssWeStartedInput = false;
+    }
+    strcpy(ssStatus, "停止中");
+}
+
+static bool ssStart(void)
+{
+    if (!Wifi__IsConnected())
+    {
+        strcpy(ssStatus, "Wi-Fiに接続してください");
+        return false;
+    }
+    if (!ssAllocMem())
+    {
+        strcpy(ssStatus, "メモリを確保できませんでした");
+        return false;
+    }
+    if (R_FAILED(miniSocInit()))
+    {
+        strcpy(ssStatus, "通信を開始できませんでした");
+        return false;
+    }
+    if (!ssStartInput())
+    {
+        strcpy(ssStatus, "入力リダイレクトを開始できませんでした");
+        return false;
+    }
+    ssFramesSent = 0;
+    ssErrors = 0;
+    ssSlotState = 0;
+    ssStartMs = ssNowMs();
+    ssNextGrabMs = 0;
+    strcpy(ssStatus, "接続中…");
+    ssActive = true;
+    return true;
+}
+
+void ScreenShare_Init(void)
+{
+    if (R_FAILED(svcCreateEvent(&ssWakeEvent, RESET_STICKY)))
+        return;
+    if (R_SUCCEEDED(MyThread_Create(&ssThread, ssThreadMain, ssThreadStack,
+                                    sizeof(ssThreadStack), 0x38, CORE_SYSTEM)))
+        ssThreadStarted = true;
+}
+
+void ScreenShare_Poll(u32 keysHeld)
+{
+    if (!ssThreadStarted)
+        return;
+    bool comboHeld = (keysHeld & SS_COMBO) == SS_COMBO;
+    u64 now = ssNowMs();
+    if (comboHeld && !ssComboWasHeld && now - ssComboHeldSince > 500)
+    {
+        ssComboHeldSince = (u32)now;
+        if (ssActive)
+            ssStop();
+        else if (ssStart())
+            ssInfoRequested = true;
+        else
+            ssInfoRequested = true; // show the failure reason too
+    }
+    ssComboWasHeld = comboHeld;
+
+    if (!ssActive)
+        return;
+    if (now - ssStartMs > SS_MAX_MS)
+    {
+        ssStop();
+        strcpy(ssStatus, "30分経過で自動停止しました");
+        return;
+    }
+    if (now >= ssNextGrabMs && ssSlotState == 0)
+    {
+        ssNextGrabMs = now + SS_INTERVAL_MS;
+        SsKernelArgs args;
+        args.raw = ssRaw;
+        svcCustomBackdoor(ssKernelMain, &args);
+        ssSlotFormat[0] = args.format[0];
+        ssSlotFormat[1] = args.format[1];
+        ssSlotState = 1;
+        svcSignalEvent(ssWakeEvent);
+    }
+}
+
+// ---------- info screen ----------
+
+static void ssDrawQr(const char *url)
+{
+    static u8 qr[qrcodegen_BUFFER_LEN_MAX];
+    static u8 tmp[qrcodegen_BUFFER_LEN_MAX];
+    if (!qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_MEDIUM,
+            qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true))
+        return;
+    int size = qrcodegen_getSize(qr);
+    int scale = 200 / (size + 8);
+    if (scale < 2) scale = 2;
+    int dim = (size + 8) * scale;
+    int ox = 320 - dim - 4, oy = (240 - dim) / 2;
+    u16 *fb = (u16 *)FB_BOTTOM_VRAM_ADDR;
+    for (int y = 0; y < dim; y++)
+        for (int x = 0; x < dim; x++)
+        {
+            int mx = x / scale - 4, my = y / scale - 4;
+            bool black = mx >= 0 && my >= 0 && mx < size && my < size
+                && qrcodegen_getModule(qr, mx, my);
+            fb[(ox + x) * SCREEN_BOT_HEIGHT + (SCREEN_BOT_HEIGHT - 1 - (oy + y))] =
+                black ? COLOR_BLACK : COLOR_WHITE;
+        }
+}
+
+void ScreenShare_ShowInfo(void)
+{
+    while (!menuShouldExit)
+    {
+        Draw_Lock();
+        Draw_ClearFramebuffer();
+        u32 y = Draw_DrawString(10, 10, COLOR_TITLE, "画面共有(WEB操作)");
+        y = Draw_DrawFormattedString(10, y + SPACING_Y * 2, COLOR_WHITE,
+            "ブラウザで開いてください:\n%s", SS_URL);
+        y = Draw_DrawString(10, y + SPACING_Y * 2, COLOR_WHITE,
+            "パスワードはありません。\nJoy-Con・キーボード・\nタッチで操作できます。");
+        y = Draw_DrawFormattedString(10, y + SPACING_Y * 2, COLOR_WHITE,
+            "状態: %s\n送信フレーム: %lu", ssStatus,
+            (unsigned long)ssFramesSent);
+        Draw_DrawString(10, 220, COLOR_WHITE, "B: 閉じる(共有は続く)  X: 停止");
+        ssDrawQr(SS_URL);
+        Draw_FlushFramebuffer();
+        Draw_Unlock();
+        u32 pressed = waitInputWithTimeout(500);
+        if (pressed & KEY_B)
+            break;
+        if (pressed & KEY_X)
+        {
+            if (ssActive)
+                ssStop();
+            break;
+        }
+    }
+}
+
+void ScreenShare_MenuToggle(void)
+{
+    if (!ssActive)
+        ssStart();
+    ScreenShare_ShowInfo();
+}

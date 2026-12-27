@@ -40,6 +40,7 @@
 #include "menus/screen_filters.h"
 #include "shell.h"
 #include "capture.h"
+#include "screenshare.h"
 
 //#define ROSALINA_MENU_SELF_SCREENSHOT 1 // uncomment this to enable the feature
 
@@ -375,7 +376,7 @@ void menuThreadMain(void)
     {
         // Poll faster while recording so frames are grabbed at ~12fps;
         // cheats keep their original ~50ms cadence.
-        svcSleepThread((Capture_IsRecording() ? 16 : 50) * 1000 * 1000LL);
+        svcSleepThread(((Capture_IsRecording() || ScreenShare_IsActive()) ? 16 : 50) * 1000 * 1000LL);
         if (menuShouldExit)
             continue;
 
@@ -385,6 +386,13 @@ void menuThreadMain(void)
         u32 kHeld = scanHeldKeys();
 
         Capture_Poll(kHeld);
+        ScreenShare_Poll(kHeld);
+        if (ScreenShare_InfoRequested() && !g_blockMenuOpen)
+        {
+            menuEnter();
+            ScreenShare_ShowInfo();
+            menuLeave();
+        }
 
         if(((kHeld & menuCombo) == menuCombo) && !g_blockMenuOpen)
         {

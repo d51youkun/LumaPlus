@@ -39,3 +39,10 @@ void inputRedirectionThreadMain(void);
 Result InputRedirection_Disable(s64 timeout);
 Result InputRedirection_DoOrUndoPatches(void);
 
+// Luma+ screen share: feed browser input into the same remote HID
+// slots the UDP thread writes. buttons uses KEY_* bit order
+// (HOME = 1<<16); cx/cy are -100..100; tx/ty are touch pixels
+// (tx < 0 = no touch). Neutral values pass local input through.
+void InputRedirection_SetRemote(u32 buttons, int cx, int cy, int tx, int ty);
+void InputRedirection_ClearRemote(void);
+

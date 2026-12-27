@@ -1,0 +1,14 @@
+name: tmp-upload-v1512
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.5.12 tmp-v1512/LumaPlus-1.5.12.zip tmp-v1512/boot.firm tmp-v1512/FBI-JP.cia --title "Luma+ 1.5.12 画面共有&WEB操作" --notes-file tmp-v1512/notes.md
