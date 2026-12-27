@@ -328,6 +328,11 @@ bool fileWriteAtomic(const void *buffer, const char *path, u32 size)
     if (result != FR_OK || (u32)written != size)
         return false; // tmp file is left behind; it is never read
 
+    if (f_rename(tmpPath, path) == FR_OK)
+        return true;
+    // Luma+ 1.5.5: destination may still exist (rotation failed or a
+    // previous save was interrupted). Remove it and retry once.
+    f_unlink(path);
     return f_rename(tmpPath, path) == FR_OK;
 }
 
@@ -348,9 +353,14 @@ bool rotateConfigBackups(void)
     sprintf(older, "%s/設定-2.ini", LUMAPLUS_BACKUPS_DIR);
     sprintf(newer, "%s/設定-1.ini", LUMAPLUS_BACKUPS_DIR);
 
-    f_unlink(oldest); // single known file, may not exist
+    // Luma+ 1.5.5: clear each destination first; a leftover file from
+    // an interrupted save used to make every later rename fail, so
+    // settings could never be saved again.
+    f_unlink(oldest);
     if (fileExists(older)) f_rename(older, oldest);
+    f_unlink(older);
     if (fileExists(newer)) f_rename(newer, older);
+    f_unlink(newer);
     if (fileExists(LUMAPLUS_CONFIG_FILE))
         return f_rename(LUMAPLUS_CONFIG_FILE, newer) == FR_OK;
     return true;
@@ -599,7 +609,7 @@ bool payloadMenu(char *path, bool *hasDisplayedMenu)
     }
 
     while(HID_PAD & MENU_BUTTONS);
-    wait(2000ULL);
+    wait(200ULL); // Luma+: was 2s
 
     return false;
 }
