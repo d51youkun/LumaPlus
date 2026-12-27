@@ -50,7 +50,7 @@ enum singleOptions
     ENABLESCREENFILTER, // Luma+: bit 15, default OFF
 };
 
-#define LUMAPLUS_VERSION "1.5.4"
+#define LUMAPLUS_VERSION "1.5.5"
 
 enum multiOptions
 {
