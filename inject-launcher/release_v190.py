@@ -15,10 +15,7 @@ gh = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gh)
 call = gh.call
 
-# 既存release.pyからトークン行の書式だけ引き継ぐ(値は表示しない)
-old = (CFW / "recovery/release.py").read_text()
-token_line = next(l for l in old.splitlines() if "GH_TOKEN:" in l)
-token_line = token_line.replace("{", "{{").replace("}", "}}")
+token_line = "          GH_TOKEN: $" + "{{ secrets.GITHUB_TOKEN }}"
 
 NOTES_INJ = """Luma+ 注入パック v1.9.0(個別注入のみ)。実機未確認。
 
