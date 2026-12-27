@@ -45,7 +45,7 @@ APP_AUTHOR	:= 洋平
 ICON		:= meta/icon.png
 VERSION_MAJOR	:= 1
 VERSION_MINOR	:= 0
-VERSION_MICRO	:= 3
+VERSION_MICRO	:= 4
 #GFXBUILD	:=	$(ROMFS)/gfx
 
 #---------------------------------------------------------------------------------
