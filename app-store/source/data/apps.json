@@ -1,1 +1,171 @@
-{"apps":[{"cia_version":1024,"description":"洋平の自作アプリを3DSだけで探して、ダウンロードからインストールまで完結させるストアアプリ。このアプリ自体の更新もここからできます。","file":"AppStore.cia","id":"appstore","kind":"cia","local_file":"../../dist/AppStore.cia","name":"アプリストア","title_id":"000400000F804000","updated":"2026-12-26","url":"https://github.com/d51youkun/LumaPlus/releases/download/appstore-v1.0.0/AppStore.cia","version":"1.0.0"},{"cia_version":1059,"description":"HOMEからLuma+本体を最新版へ更新するアプリ。初代バージョン(1.0.0/不明)からは強制アップデートできます。","file":"LumaPlusUpdater.cia","id":"luma-plus-updater","kind":"cia","name":"Luma+ Updater","title_id":"000400000F801000","updated":"2026-12-26","url":"https://github.com/d51youkun/LumaPlus/releases/download/updater-v1.0.4/LumaPlusUpdater.cia","version":"1.0.4"},{"cia_version":1024,"description":"3DSだけでチートを探して導入するアプリ。Luma+本体側チート(Rosalina「チート...」)で読み込める場所へ配置します。","file":"CheatStore.cia","id":"cheatstore","kind":"cia","name":"チートストア","title_id":"000400000F802000","updated":"2026-12-26","url":"https://github.com/d51youkun/LumaPlus/releases/download/cheatstore-v1.0.0/CheatStore.cia","version":"1.0.0"},{"cia_version":4096,"description":"ダウンロードプレイのアイコンからチートストアを起動できる置き換え版。入れる前にGodMode9でダウンロードプレイのバックアップ必須。戻し方はリリースノート参照。","file":"CheatStore-DownloadPlay.cia","id":"cheatstore-dlplay","kind":"cia","name":"チートストア(ダウンロードプレイ置き換え)","title_id":"0004001000020100","updated":"2026-12-26","url":"https://github.com/d51youkun/LumaPlus/releases/download/cheatstore-v1.0.0/CheatStore-DownloadPlay.cia","version":"1.0.0"},{"description":"CIAインストール等ができる定番ツールの日本語版。QRコード読み取りインストール対応、アプリ内更新は無効化済み。","file":"FBI-JP.cia","id":"fbi-jp","kind":"cia","name":"FBI 日本語版","title_id":"000400000F800100","updated":"2026-12-26","url":"https://github.com/d51youkun/LumaPlus/releases/download/v1.3.0/FBI-JP.cia","version":"2.6.1"},{"cia_version":1024,"description":"SD内の.3dsxファイルを選ぶと、ciaフォルダに同じ名前の.ciaで保存する変換アプリ。","file":"3dsx2CIA.cia","id":"3dsx2cia","kind":"cia","name":"3dsx→CIA変換","title_id":"000400000F803000","updated":"2026-12-26","url":"https://github.com/d51youkun/LumaPlus/releases/download/3dsx2cia-v1.0.0/3dsx2CIA.cia","version":"1.0.0"},{"description":"Luma+本体の完全パック(ZIP)。フォルダの中身をまるごとSDルートへコピーして使います。更新はLuma+ Updaterが便利です。","file":"LumaPlus-1.3.0.zip","id":"luma-plus-pack","kind":"zip","name":"Luma+ 本体パック","updated":"2026-12-26","url":"https://github.com/d51youkun/LumaPlus/releases/download/v1.3.0/LumaPlus-1.3.0.zip","version":"1.3.0"}],"name":"洋平のアプリストア","version":1}
+{
+  "apps": [
+    {
+      "cia_version": 1024,
+      "description": "洋平の自作アプリを3DSだけで探して、ダウンロードからインストールまで完結させるストアアプリ。このアプリ自体の更新もここからできます。",
+      "file": "AppStore.cia",
+      "id": "appstore",
+      "kind": "cia",
+      "local_file": "../../dist/AppStore.cia",
+      "name": "アプリストア",
+      "title_id": "000400000F804000",
+      "updated": "2026-12-26",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/appstore-v1.0.0/AppStore.cia",
+      "version": "1.0.0"
+    },
+    {
+      "id": "luma-plus-updater",
+      "name": "Luma+ Updater",
+      "description": "HOMEからLuma+本体を最新版へ更新するアプリ。最新版でも強制再インストール可。Xボタンでboot.firmだけSDルートへ置換しGodMode9で入れるフォールバック付き。",
+      "version": "1.0.8",
+      "updated": "2026-12-26",
+      "kind": "cia",
+      "title_id": "000400000F801000",
+      "file": "LumaPlusUpdater.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/updater-v1.0.8/LumaPlusUpdater.cia",
+      "cia_version": 1063
+    },
+    {
+      "cia_version": 1024,
+      "description": "3DSだけでチートを探して導入するアプリ。Luma+本体側チート(Rosalina「チート...」)で読み込める場所へ配置します。",
+      "file": "CheatStore.cia",
+      "id": "cheatstore",
+      "kind": "cia",
+      "name": "チートストア",
+      "title_id": "000400000F802000",
+      "updated": "2026-12-26",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/cheatstore-v1.0.0/CheatStore.cia",
+      "version": "1.0.0"
+    },
+    {
+      "id": "cheatstore-dlplay",
+      "name": "チートストア注入パック",
+      "description": "GodMode9注入方式。チートストアをダウンロードプレイへ、日本語FBIを思い出記録帳へ、Luma SwitcherをeShopへ、機能無効化v1.1.0（項目なし）を3DSサウンドへ注入（v1.4.0）。ZIP保存のみ、SDへ展開してGM9スクリプト実行",
+      "version": "1.4.0",
+      "updated": "2026-12-27",
+      "kind": "zip",
+      "title_id": "",
+      "file": "InjectPack-1.4.0.zip",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/cheatstore-v1.4.0/InjectPack-1.4.0.zip"
+    },
+    {
+      "description": "CIAインストール等ができる定番ツールの日本語版。QRコード読み取りインストール対応、アプリ内更新は無効化済み。",
+      "file": "FBI-JP.cia",
+      "id": "fbi-jp",
+      "kind": "cia",
+      "name": "FBI 日本語版",
+      "title_id": "000400000F800100",
+      "updated": "2026-12-26",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/v1.3.0/FBI-JP.cia",
+      "version": "2.6.1"
+    },
+    {
+      "id": "3dsx2cia",
+      "name": "3dsx→CIA変換",
+      "description": "SD内の.3dsxファイルを選ぶと、ciaフォルダに同じ名前の.ciaで保存する変換アプリ。HOMEのバナーは変換元アプリのアイコンから生成します。実機未確認",
+      "version": "1.1.0",
+      "updated": "2026-12-27",
+      "kind": "cia",
+      "title_id": "000400000F803000",
+      "file": "3dsx2CIA.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/3dsx2cia-v1.1.0/3dsx2CIA.cia",
+      "cia_version": 1024
+    },
+    {
+      "id": "luma-plus-pack",
+      "name": "Luma+ 本体パック",
+      "description": "Luma+本体の完全パック(ZIP)。フォルダの中身をまるごとSDルートへコピー。1.5.6: 「安全に使用するために」非表示を削除、効かない機能はメニューに出しません。CTGP-7はLuma+では起動不可。実機未確認",
+      "version": "1.5.6",
+      "updated": "2026-12-27",
+      "kind": "zip",
+      "title_id": "",
+      "file": "LumaPlus-1.5.6.zip",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/v1.5.6/LumaPlus-1.5.6.zip"
+    },
+    {
+      "id": "capture",
+      "name": "画面録画プラグイン",
+      "description": "どのゲームでもL+十字キー下+STARTで画面録画できるプラグイン(ZIP)。中身をまるごとSDルートへコピー。動画はSD直下videoフォルダにAVIで保存。",
+      "version": "1.0.0",
+      "updated": "2026-12-26",
+      "kind": "zip",
+      "title_id": "",
+      "file": "Capture-1.0.0.zip",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/capture-v1.0.0/Capture-1.0.0.zip"
+    },
+    {
+      "id": "speedyftp-ja",
+      "name": "SpeedyFTP 日本語版",
+      "description": "速くて安定したFTPサーバー（SpeedyFTP v1.0.5日本語化）",
+      "version": "1.0.5",
+      "updated": "2026-12-26",
+      "kind": "cia",
+      "title_id": "000400000F5FD700",
+      "file": "SpeedyFTP-JP.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/speedyftp-ja-v1.0.0/SpeedyFTP-JP.cia",
+      "cia_version": 1029
+    },
+    {
+      "id": "mk7-mod",
+      "name": "MK7 Modランチャー",
+      "description": "マリオカート7のMod切り替え・プロファイル保存・適用して起動。SDのMK7Mod/modsにModを置く",
+      "version": "1.0.0",
+      "updated": "2026-12-27",
+      "kind": "cia",
+      "title_id": "000400000F805000",
+      "file": "MK7Mod.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/mk7mod-v1.0.0/MK7Mod.cia",
+      "cia_version": 1024
+    },
+    {
+      "id": "timesync",
+      "name": "時刻同期",
+      "description": "インターネット(NTP)から時刻を取得して本体の時計を合わせます",
+      "version": "1.0.0",
+      "updated": "2026-12-27",
+      "kind": "cia",
+      "title_id": "000400000F806000",
+      "file": "TimeSync.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/timesync-v1.0.0/TimeSync.cia",
+      "cia_version": 1024
+    },
+    {
+      "id": "luma-switcher",
+      "name": "Luma Switcher",
+      "description": "本家LumaとLuma+のboot.firmを切り替えます。L/R/SELECTで最新版をその場で取得",
+      "version": "1.1.0",
+      "updated": "2026-12-27",
+      "kind": "cia",
+      "title_id": "000400000F807000",
+      "file": "LumaSwitcher.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/lumaswitcher-v1.1.0/LumaSwitcher.cia",
+      "cia_version": 1040
+    },
+    {
+      "id": "update-delete",
+      "name": "本体更新を消す",
+      "description": "本体更新の待機データとゲーム更新データを消す使い捨てアプリ。終わったら自分を削除できる",
+      "version": "1.0.0",
+      "updated": "2026-12-27",
+      "kind": "cia",
+      "title_id": "000400000F808000",
+      "file": "UpdateDelete.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/updatedelete-v1.0.0/UpdateDelete.cia",
+      "cia_version": 1024
+    },
+    {
+      "id": "feature-disable",
+      "name": "機能無効化",
+      "description": "切り替えられる項目はありません（無効化機能はLuma+側で削除済み）。注入パックでは3DSサウンドと置き換え",
+      "version": "1.1.0",
+      "updated": "2026-12-27",
+      "kind": "cia",
+      "title_id": "000400000F809000",
+      "file": "FeatureDisable.cia",
+      "url": "https://github.com/d51youkun/LumaPlus/releases/download/featuredisable-v1.1.0/FeatureDisable.cia",
+      "cia_version": 1040
+    }
+  ],
+  "name": "洋平のアプリストア",
+  "version": 1
+}
