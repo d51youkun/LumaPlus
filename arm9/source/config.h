@@ -36,7 +36,7 @@
 
 #define CONFIG_FILE         "設定.ini"
 #define CONFIG_FILE_LEGACY  "config.ini"
-#define LUMAPLUS_VERSION    "1.4.0"
+#define LUMAPLUS_VERSION    "1.5.2"
 #define CONFIG_VERSIONMAJOR 3
 #define CONFIG_VERSIONMINOR 16
 
