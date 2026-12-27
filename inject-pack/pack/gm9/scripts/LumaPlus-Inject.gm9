@@ -1,10 +1,10 @@
-# Luma+ Inject Pack v1.4.0
+# Luma+ Inject Pack v1.5.0
 # CheatStore -> Download Play / FBI-JP -> Activity Log (0004001000020200)
 # Health & Safety injection abandoned in v1.3.1; FBI target is Activity Log only.
 # Target .app is resolved from TMD content ID (offset B04), never a fixed name.
 set SUCCESSMSG "完了しました。再起動してください。"
-echo "================================\n  Luma+ 注入パック v1.4.0\n================================\n日本語FBIは思い出記録帳、\nLuma SwitcherはeShop、\n機能無効化は3DSサウンドへ注入します。\nこの v1.4.0 表示が出ない場合は\n古いスクリプトです。FTPで\ngm9/scripts と gm9/inject の\nファイルを上書きしてください。"
-labelsel "Luma+ 注入パック v1.4.0" "menu_*"
+echo "================================\n  Luma+ 注入パック v1.5.0\n================================\n日本語FBIは思い出記録帳、\nLuma SwitcherはeShop、\n機能無効化は3DSサウンドへ注入します。\nこの v1.5.0 表示が出ない場合は\n古いスクリプトです。FTPで\ngm9/scripts と gm9/inject の\nファイルを上書きしてください。"
+labelsel "Luma+ 注入パック v1.5.0" "menu_*"
 
 @menu_Inject_Both
 set DLDIR 1:/title/00040010/00020100/content
@@ -17,7 +17,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.4.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.5.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -47,7 +47,7 @@ echo "エラー: チートストアの書き込み確認に失敗しました。
 goto done
 end
 echo "チートストアの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
-fset $[TMDPATH]@B0C:8 00000000000A6A00
+fset $[TMDPATH]@B0C:8 00000000000A2C00
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
 shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
@@ -73,7 +73,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.4.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.5.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -117,7 +117,7 @@ echo "エラー: FBIの書き込み確認に失敗しました。"
 goto done
 end
 echo "FBIの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
-fset $[TMDPATH]@B0C:8 0000000000129000
+fset $[TMDPATH]@B0C:8 00000000000FB000
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
 shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
@@ -143,7 +143,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.4.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.5.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -173,7 +173,7 @@ echo "エラー: チートストアの書き込み確認に失敗しました。
 goto done
 end
 echo "チートストアの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
-fset $[TMDPATH]@B0C:8 00000000000A6A00
+fset $[TMDPATH]@B0C:8 00000000000A2C00
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
 shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
@@ -206,7 +206,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.4.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.5.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -250,7 +250,7 @@ echo "エラー: FBIの書き込み確認に失敗しました。"
 goto done
 end
 echo "FBIの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
-fset $[TMDPATH]@B0C:8 0000000000129000
+fset $[TMDPATH]@B0C:8 00000000000FB000
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
 shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
@@ -284,7 +284,7 @@ set APPLIST "content内の.app一覧:"
 for $[ESDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "eShop v1.4.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "eShop v1.5.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -328,7 +328,7 @@ echo "エラー: Luma Switcherの書き込み確認に失敗しました。"
 goto done
 end
 echo "Luma Switcherの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
-fset $[TMDPATH]@B0C:8 00000000000A6C00
+fset $[TMDPATH]@B0C:8 00000000000A3200
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
 shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
@@ -361,7 +361,7 @@ set APPLIST "content内の.app一覧:"
 for $[SNDDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "3DSサウンド v1.4.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "3DSサウンド v1.5.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -405,7 +405,7 @@ echo "エラー: 機能無効化の書き込み確認に失敗しました。"
 goto done
 end
 echo "機能無効化の書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
-fset $[TMDPATH]@B0C:8 000000000001D000
+fset $[TMDPATH]@B0C:8 00000000000A3000
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
 shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
