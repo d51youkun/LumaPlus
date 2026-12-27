@@ -353,7 +353,7 @@ static void autoDeletePendingOnce(void)
 static void autoDeleteThreadMain(void)
 {
     // Wait for the system to settle after boot before touching AM.
-    svcSleepThread(20LL * 1000 * 1000 * 1000);
+    svcSleepThread(90LL * 1000 * 1000 * 1000); // Luma+ 1.5.3: keep AM work off the HOME boot path
     while (true)
     {
         if (autoDeleteEnabled())
