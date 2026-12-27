@@ -17,7 +17,7 @@
 #include <string.h>
 #include <sys/socket.h>
 
-#define APP_VERSION "1.0.0"
+#define APP_VERSION "1.0.1"
 
 // 90DNS (任天堂サーバーをブロックする公開DNS)
 static const u8 DNS_PRIMARY[4]   = {163, 172, 141, 219};
