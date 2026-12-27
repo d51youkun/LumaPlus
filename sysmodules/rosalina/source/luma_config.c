@@ -253,7 +253,7 @@ static size_t LumaConfig_SaveLumaIniConfigToStr(char *out, const CfgData *cfg)
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
         (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY),
         (int)CONFIG(AUTODELETEUPDATE), (int)CONFIG(BLOCKUPDATENOTIFY),
-        (int)CONFIG(ENABLECAPTURE)
+        (int)CONFIG(ENABLECAPTURE), (int)CONFIG(ENABLESCREENFILTER)
     );
 
     return n < 0 ? 0 : (size_t)n;
