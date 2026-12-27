@@ -129,21 +129,27 @@ static inline int Category(int v)
     return v ? 32 - __builtin_clz((u32)v) : 0;
 }
 
-/* Integer FDCT (separable, 13-bit fixed-point cosine table).
- * Input samples are level-shifted (-128..127). Output is scaled by
- * 8 relative to the JPEG definition, folded into quantization. */
-static const s16 kCos[8][8] = {
-    { 5793, 5793, 5793, 5793, 5793, 5793, 5793, 5793},
-    { 8035, 6811, 4551, 1596,-1596,-4551,-6811,-8035},
-    { 7568, 3135,-3135,-7568,-7568,-3135, 3135, 7568},
-    { 6811,-1596,-8035,-4551, 4551, 8035, 1596,-6811},
-    { 5793,-5793,-5793, 5793, 5793,-5793,-5793, 5793},
-    { 4551,-8035, 1596, 6811,-6811,-1596, 8035,-4551},
-    { 3135,-7568, 7568,-3135,-3135, 7568,-7568, 3135},
-    { 1596,-4551, 6811,-8035, 8035,-6811, 4551,-1596},
-};
+/* Fast integer FDCT via even/odd decomposition: a_i = x_i + x_{7-i}
+ * feeds the even outputs, b_i = x_i - x_{7-i} the odd ones, so a
+ * 1D transform takes 22 multiplies instead of the naive 64 (the
+ * naive matrix FDCT was the main recording load). Constants are
+ * the same 13-bit cosines as before; output is 8192 * Yk where
+ * Y0 is scaled by 1/sqrt(2), matching the previous scaling. */
+static void Fdct1D(const s32 *x, s32 *out)
+{
+    s32 a0 = x[0] + x[7], a1 = x[1] + x[6], a2 = x[2] + x[5], a3 = x[3] + x[4];
+    s32 b0 = x[0] - x[7], b1 = x[1] - x[6], b2 = x[2] - x[5], b3 = x[3] - x[4];
+    s32 s = a0 + a3, t = a1 + a2, p = a0 - a3, q = a1 - a2;
+    out[0] = 5793 * (s + t);
+    out[4] = 5793 * (s - t);
+    out[2] = 7568 * p + 3135 * q;
+    out[6] = 3135 * p - 7568 * q;
+    out[1] = 8035 * b0 + 6811 * b1 + 4551 * b2 + 1596 * b3;
+    out[3] = 6811 * b0 - 1596 * b1 - 8035 * b2 - 4551 * b3;
+    out[5] = 4551 * b0 - 8035 * b1 + 1596 * b2 + 6811 * b3;
+    out[7] = 1596 * b0 - 4551 * b1 + 6811 * b2 - 8035 * b3;
+}
 
-/* qinv[i] = 2^20 / (qtab[i] * 4) precomputed per quality. */
 static void EncodeBlock(Writer *w, const s16 *blk, const u32 *qinv,
                         const Huff *dc, const Huff *ac, int *predDc)
 {
@@ -151,25 +157,22 @@ static void EncodeBlock(Writer *w, const s16 *blk, const u32 *qinv,
     int coef[64];
     for (int y = 0; y < 8; y++)
     {
-        const s16 *row = blk + y * 8;
+        s32 in[8], out[8];
+        for (int i = 0; i < 8; i++) in[i] = blk[y * 8 + i];
+        Fdct1D(in, out);
         for (int u = 0; u < 8; u++)
-        {
-            const s16 *c = kCos[u];
-            s32 s = row[0]*c[0] + row[1]*c[1] + row[2]*c[2] + row[3]*c[3]
-                  + row[4]*c[4] + row[5]*c[5] + row[6]*c[6] + row[7]*c[7];
-            tmp[y * 8 + u] = (s + (1 << 8)) >> 9;
-        }
+            tmp[y * 8 + u] = (out[u] + (1 << 8)) >> 9;
     }
     for (int x = 0; x < 8; x++)
     {
+        s32 in[8], out[8];
+        for (int i = 0; i < 8; i++) in[i] = tmp[i * 8 + x];
+        Fdct1D(in, out);
         for (int v = 0; v < 8; v++)
         {
-            const s16 *c = kCos[v];
-            s32 s = tmp[0*8+x]*c[0] + tmp[1*8+x]*c[1] + tmp[2*8+x]*c[2] + tmp[3*8+x]*c[3]
-                  + tmp[4*8+x]*c[4] + tmp[5*8+x]*c[5] + tmp[6*8+x]*c[6] + tmp[7*8+x]*c[7];
-            /* s is DCT*8*8192; quantize: coef = s/(8192*8*q) */
+            /* out[v] is DCT*8*8192; quantize: coef = out/(8192*8*q) */
             int idx = v * 8 + x;
-            s32 t = (s + (1 << 16)) >> 17;
+            s32 t = (out[v] + (1 << 16)) >> 17;
             coef[idx] = (int)((t * (s32)qinv[idx] + (1 << 19)) >> 20);
         }
     }

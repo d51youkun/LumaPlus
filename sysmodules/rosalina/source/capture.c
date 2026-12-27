@@ -14,7 +14,10 @@
  * the original pixels are restored before the next grab), so it
  * does not end up in the video.
  *
- * Video: integer JPEG encoder, 4:2:0, quality 84. The grab itself
+ * Video: fast integer JPEG encoder (even/odd FDCT), 4:2:0,
+ * quality 84, 12 fps. Unchanged frames reuse the previous JPEG
+ * without re-encoding, and the encoder runs at the lowest
+ * priority with a yield after every frame. The grab itself
  * only copies the raw framebuffers (contiguous columns); pixel
  * conversion runs in the low-priority encoder thread, and SD
  * writes are buffered, so recording stays off the foreground
@@ -56,7 +59,7 @@
 // top screen 400 columns then bottom screen 320 columns.
 #define CAP_RAW_TOP     (400 * 240 * 4)
 #define CAP_RAW_SIZE    ((400 + 320) * 240 * 4)
-#define CAP_WRITE_BUF   (128 * 1024)
+#define CAP_WRITE_BUF   (256 * 1024)
 #define CAP_JPG_CAP     (256 * 1024)
 #define CAP_SLOTS_MAX   4
 #define CAP_FRAMES_MAX  (CAP_FPS * 60 * 30) // 30 minutes of video frames
@@ -77,11 +80,14 @@
 // self-screenshot: 0x0D800000).
 #define CAP_MEM_ADDR    0x0E000000
 #define CAP_MEM_SIZE(slots) \
-    (((slots) * CAP_RAW_SIZE + CAP_RGB_SIZE + CAP_WRITE_BUF + \
+    ((((slots) + 1) * CAP_RAW_SIZE + CAP_RGB_SIZE + CAP_WRITE_BUF + \
       2 * CAP_JPG_CAP + CAP_INDEX_MAX * 16 + \
       CAP_AUDIO_RING * 4 + 0xFFF) & ~0xFFFu)
 
 static u8 *capRaw[CAP_SLOTS_MAX]; // ring of raw framebuffer grabs
+static u8 *capPrevRaw;            // previous raw frame (duplicate skip)
+static u32 capPrevFormat[2];
+static bool capPrevRawValid = false;
 static u8 *capRgb;                // encoder-side RGB frame
 static u8 *capWriteBuf;           // buffered SD writes
 static u32 capWriteBufLen = 0;
@@ -236,12 +242,19 @@ static void captureConvertRawScreen(u8 *rgb, const u8 *raw, u32 format,
                                     int width, int dstX, int dstY)
 {
     u32 bpp = capFormatSizes[format];
-    for (int x = 0; x < width; x++)
+    // 16-column tiles: writing whole rows of a tile at a time keeps
+    // both the raw reads and the RGB writes cache-friendly (the
+    // column-at-a-time version wrote with a 1200-byte stride).
+    for (int x0 = 0; x0 < width; x0 += 16)
     {
-        const u8 *col = raw + x * 240 * 4;
-        u8 *dst = rgb + (dstY * CAP_WIDTH + dstX + x) * 3;
-        for (int y = 0; y < 240; y++, dst += CAP_WIDTH * 3)
-            captureConvertPixel(dst, col + (239 - y) * bpp, format);
+        int tw = width - x0 < 16 ? width - x0 : 16;
+        for (int y = 0; y < 240; y++)
+        {
+            u8 *dst = rgb + ((dstY + y) * CAP_WIDTH + dstX + x0) * 3;
+            for (int x = 0; x < tw; x++, dst += 3)
+                captureConvertPixel(dst,
+                    raw + (x0 + x) * 240 * 4 + (239 - y) * bpp, format);
+        }
     }
 }
 
@@ -833,17 +846,44 @@ static void captureEncoderThreadMain(void)
                        capFramesWritten < CAP_FRAMES_MAX)
                     capWriteVideoFrame(capPrevJpg, capPrevJpgSize);
 
-                captureConvertRawFrame(capRgb, capRaw[slot],
-                                       capSlotFormat[slot]);
-                u32 jpgSize = CaptureJpeg_Encode(capRgb, CAP_WIDTH,
-                                                 CAP_HEIGHT, CAP_QUALITY,
-                                                 capJpg, CAP_JPG_CAP);
-                if (jpgSize != 0 && capFramesWritten < CAP_FRAMES_MAX)
+                // Unchanged frame (static HOME/game screen): reuse
+                // the previous JPEG instead of converting+encoding
+                // again. memcmp exits at the first difference, so
+                // moving frames pay almost nothing for the check.
+                if (capPrevRawValid && capPrevJpgSize &&
+                    capSlotFormat[slot][0] == capPrevFormat[0] &&
+                    capSlotFormat[slot][1] == capPrevFormat[1] &&
+                    memcmp(capRaw[slot], capPrevRaw, CAP_RAW_SIZE) == 0)
                 {
-                    memcpy(capPrevJpg, capJpg, jpgSize);
-                    capPrevJpgSize = jpgSize;
-                    capWriteVideoFrame(capJpg, jpgSize);
+                    if (capFramesWritten < CAP_FRAMES_MAX)
+                        capWriteVideoFrame(capPrevJpg, capPrevJpgSize);
                 }
+                else
+                {
+                    captureConvertRawFrame(capRgb, capRaw[slot],
+                                           capSlotFormat[slot]);
+                    u32 jpgSize = CaptureJpeg_Encode(capRgb, CAP_WIDTH,
+                                                     CAP_HEIGHT, CAP_QUALITY,
+                                                     capJpg, CAP_JPG_CAP);
+                    if (jpgSize != 0 && capFramesWritten < CAP_FRAMES_MAX)
+                    {
+                        memcpy(capPrevJpg, capJpg, jpgSize);
+                        capPrevJpgSize = jpgSize;
+                        capWriteVideoFrame(capJpg, jpgSize);
+                    }
+                    // Keep this raw frame for the duplicate check by
+                    // swapping buffers with the free slot (no copy).
+                    u8 *swap = capPrevRaw;
+                    capPrevRaw = capRaw[slot];
+                    capRaw[slot] = swap;
+                    capPrevFormat[0] = capSlotFormat[slot][0];
+                    capPrevFormat[1] = capSlotFormat[slot][1];
+                    capPrevRawValid = true;
+                }
+                // Yield a slice to the foreground title after every
+                // frame; the timestamp duplication keeps duration
+                // real-time if this makes the encoder fall behind.
+                svcSleepThread(1 * 1000 * 1000LL);
             }
             capSlotState[slot] = 0;
         }
@@ -874,7 +914,8 @@ static bool captureAllocMem(void)
         u8 *base = (u8 *)CAP_MEM_ADDR;
         for (int i = 0; i < slots; i++)
             capRaw[i] = base + i * CAP_RAW_SIZE;
-        capRgb = base + slots * CAP_RAW_SIZE;
+        capPrevRaw = base + slots * CAP_RAW_SIZE;
+        capRgb = capPrevRaw + CAP_RAW_SIZE;
         capWriteBuf = capRgb + CAP_RGB_SIZE;
         capJpg = capWriteBuf + CAP_WRITE_BUF;
         capPrevJpg = capJpg + CAP_JPG_CAP;
@@ -960,6 +1001,7 @@ static bool captureStart(void)
     capFramesWritten = 0;
     capIndexEntries = 0;
     capPrevJpgSize = 0;
+    capPrevRawValid = false;
     capAudioWritten = 0;
     capAudioRingWrite = 0;
     capAudioRingRead = 0;
@@ -1005,13 +1047,13 @@ void Capture_Init(void)
     // only gets leftover cycles.
     if (R_SUCCEEDED(MyThread_Create(&capThread, captureEncoderThreadMain,
                                     capThreadStack, sizeof(capThreadStack),
-                                    0x38, CORE_SYSTEM)))
+                                    0x3C, CORE_SYSTEM)))
         capThreadStarted = true;
     if (capThreadStarted &&
         R_SUCCEEDED(MyThread_Create(&capAudioThread, captureAudioThreadMain,
                                     capAudioThreadStack,
                                     sizeof(capAudioThreadStack),
-                                    0x36, CORE_SYSTEM)))
+                                    0x3A, CORE_SYSTEM)))
         capAudioThreadStarted = true;
     (void)capAudioThreadStarted;
 }
@@ -1065,7 +1107,7 @@ void Capture_Poll(u32 keysHeld)
     }
 
     // Keep the mark visible between grabs (games redraw over it).
-    if (nowMs - capLastMarkTick >= 200)
+    if (nowMs - capLastMarkTick >= 250)
     {
         capLastMarkTick = nowMs;
         bool blinkOn = ((nowMs / 500) % 2) == 0;
