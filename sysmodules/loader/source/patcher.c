@@ -657,8 +657,9 @@ bool loadTitleCodeSection(u8 *outCode, u32 *outSize, u32 maxSize, u64 progId)
 error:
     IFile_Close(&file);
 
-    svcBreak(USERBREAK_ASSERT);
-    while(true);
+    // Luma+: a broken user patch file must not take the system down;
+    // fall back to the original code/exheader.
+    return false;
 }
 
 bool loadTitleExheaderInfo(u64 progId, ExHeader_Info *exheaderInfo)
@@ -690,8 +691,9 @@ bool loadTitleExheaderInfo(u64 progId, ExHeader_Info *exheaderInfo)
 error:
     IFile_Close(&file);
 
-    svcBreak(USERBREAK_ASSERT);
-    while(true);
+    // Luma+: a broken user patch file must not take the system down;
+    // fall back to the original code/exheader.
+    return false;
 }
 
 static inline bool loadTitleLocaleConfig(u64 progId, u8 *mask, u8 *regionId, u8 *languageId, u8 *countryId, u8 *stateId)
@@ -1225,18 +1227,24 @@ void patchCode(u8 *code, u32 size, u32 codeSize, u64 progId, u16 progVer, u32 te
 
     if (isSysmodule && CONFIG(LOADEXTFIRMSANDMODULES))
     {
-        if(!patcherApplyCodeBpsPatch(code, &codeSize, size, progId)) goto error;
-        if(!applyCodeIpsPatch(code, &codeSize, size, progId)) goto error;
-        if(!applyCodeUpsPatch(code, &codeSize, size, progId)) goto error;
+        // Luma+: a broken user patch must never take the system down.
+        (void)patcherApplyCodeBpsPatch(code, &codeSize, size, progId);
+        (void)applyCodeIpsPatch(code, &codeSize, size, progId);
+        (void)applyCodeUpsPatch(code, &codeSize, size, progId);
     }
 
-    if(CONFIG(PATCHGAMES) && !(isApp && nextGamePatchDisabled))
+    // Luma+ 1.5.3: no SD patch lookups for system titles/applets
+    // (HOME included) -- they stall the boot path and game patches
+    // are meant for applications.
+    bool isSystemTitle = (progId >> 32) == 0x00040010 || isApplet;
+    if(CONFIG(PATCHGAMES) && !isSystemTitle && !(isApp && nextGamePatchDisabled))
     {
         if (!isSysmodule)
         {
-            if(!patcherApplyCodeBpsPatch(code, &codeSize, size, progId)) goto error;
-            if(!applyCodeIpsPatch(code, &codeSize, size, progId)) goto error;
-            if(!applyCodeUpsPatch(code, &codeSize, size, progId)) goto error;
+            // Luma+: skip broken patches instead of crashing (game patching ON must be safe).
+            (void)patcherApplyCodeBpsPatch(code, &codeSize, size, progId);
+            (void)applyCodeIpsPatch(code, &codeSize, size, progId);
+            (void)applyCodeUpsPatch(code, &codeSize, size, progId);
         }
 
         if(isApp || isApplet)
@@ -1249,7 +1257,7 @@ void patchCode(u8 *code, u32 size, u32 codeSize, u64 progId, u16 progVer, u32 te
 
             if(isLumaWithKext && loadTitleLocaleConfig(progId, &mask, &regionId, &languageId, &countryId, &stateId))
                 svcKernelSetState(0x10001, ((u32)stateId << 24) | ((u32)countryId << 16) | ((u32)languageId << 8) | ((u32)regionId << 4) | (u32)mask , progId);
-            if(!patchLayeredFs(progId, code, size, textSize, roSize, dataSize, roAddress, dataAddress)) goto error;
+            (void)patchLayeredFs(progId, code, size, textSize, roSize, dataSize, roAddress, dataAddress); // Luma+: no LayeredFS pattern = launch unpatched, never crash
         }
     }
 
