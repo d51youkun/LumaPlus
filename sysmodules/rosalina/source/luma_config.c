@@ -306,17 +306,30 @@ static Result saveIni(bool isSdMode, const char *buf, size_t n)
     res = FSUSER_OpenArchive(&archive, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""));
     if (R_FAILED(res))
         return res;
+    // Luma+ 1.5.5: clear each destination before renaming; leftovers
+    // from an interrupted save used to block all later saves.
     LumaPlus_DeleteFile(archive, LUMAPLUS_BACKUPS_DIR "/設定-3.ini");
     LumaPlus_RenameFile(archive, LUMAPLUS_BACKUPS_DIR "/設定-2.ini", LUMAPLUS_BACKUPS_DIR "/設定-3.ini");
+    LumaPlus_DeleteFile(archive, LUMAPLUS_BACKUPS_DIR "/設定-2.ini");
     LumaPlus_RenameFile(archive, LUMAPLUS_BACKUPS_DIR "/設定-1.ini", LUMAPLUS_BACKUPS_DIR "/設定-2.ini");
+    LumaPlus_DeleteFile(archive, LUMAPLUS_BACKUPS_DIR "/設定-1.ini");
     LumaPlus_RenameFile(archive, LUMAPLUS_CONFIG_FILE, LUMAPLUS_BACKUPS_DIR "/設定-1.ini");
     res = LumaPlus_RenameFile(archive, LUMAPLUS_CONFIG_FILE ".tmp", LUMAPLUS_CONFIG_FILE);
     if (R_FAILED(res))
     {
-        // Best effort: put the previous settings back.
-        LumaPlus_RenameFile(archive, LUMAPLUS_BACKUPS_DIR "/設定-1.ini", LUMAPLUS_CONFIG_FILE);
+        LumaPlus_DeleteFile(archive, LUMAPLUS_CONFIG_FILE);
+        res = LumaPlus_RenameFile(archive, LUMAPLUS_CONFIG_FILE ".tmp", LUMAPLUS_CONFIG_FILE);
     }
     FSUSER_CloseArchive(archive);
+    if (R_FAILED(res))
+    {
+        // Last resort: plain overwrite of the settings file.
+        total = 0;
+        res = LumaPlus_OpenFile(&file, ARCHIVE_SDMC, LUMAPLUS_CONFIG_FILE, FS_OPEN_CREATE | FS_OPEN_WRITE);
+        if (R_SUCCEEDED(res)) res = IFile_SetSize(&file, n);
+        if (R_SUCCEEDED(res)) res = IFile_Write(&file, &total, buf, n, FS_WRITE_FLUSH);
+        IFile_Close(&file);
+    }
     return res;
 }
 
