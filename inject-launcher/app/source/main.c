@@ -35,7 +35,7 @@
 #endif
 
 #define INDEX_URL "https://app-store.by-youhei.workers.dev/index.json"
-#define USER_AGENT "InjectLauncher/1.0.0 (Nintendo 3DS; Luma+)"
+#define USER_AGENT "InjectLauncher/1.1.0 (Nintendo 3DS; Luma+)"
 
 static C3D_RenderTarget *top;
 static C2D_Font font;
@@ -146,8 +146,9 @@ static CURL *make_curl(const char *url) {
 }
 
 // index.jsonから対象アプリのurl/sha256/cia_versionを取得
+static char fetchError[128] = "";
 static bool fetch_entry(char *url, size_t urlSize, char *sha, size_t shaSize,
-                        int *ciaVersion) {
+                        int *ciaVersion, char *verStr, size_t verSize) {
     MemBuf m = {0};
     CURL *curl = make_curl(INDEX_URL);
     if (!curl) return false;
@@ -157,12 +158,15 @@ static bool fetch_entry(char *url, size_t urlSize, char *sha, size_t shaSize,
     long code = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
     curl_easy_cleanup(curl);
-    if (rc != CURLE_OK || code != 200 || !m.data) { free(m.data); return false; }
+    if (rc != CURLE_OK || code != 200 || !m.data) {
+        snprintf(fetchError, sizeof(fetchError), "通信エラー %d / HTTP %ld", (int)rc, code);
+        free(m.data); return false;
+    }
 
     json_error_t jerr;
     json_t *root = json_loads(m.data, 0, &jerr);
     free(m.data);
-    if (!root) return false;
+    if (!root) { snprintf(fetchError, sizeof(fetchError), "一覧の解析に失敗"); return false; }
     bool ok = false;
     json_t *apps = json_object_get(root, "apps");
     if (json_is_array(apps)) {
@@ -179,11 +183,14 @@ static bool fetch_entry(char *url, size_t urlSize, char *sha, size_t shaSize,
                 memmove(sha, sha + 7, strlen(sha + 7) + 1);
             json_t *cv = json_object_get(item, "cia_version");
             *ciaVersion = json_is_integer(cv) ? (int)json_integer_value(cv) : -1;
+            const char *vs = json_string_value(json_object_get(item, "version"));
+            snprintf(verStr, verSize, "%s", vs ? vs : "?");
             ok = true;
             break;
         }
     }
     json_decref(root);
+    if (!ok) snprintf(fetchError, sizeof(fetchError), "ストアに %s がありません", STORE_ID);
     return ok;
 }
 
@@ -264,6 +271,21 @@ static int installed_version(void) {
     return -1;
 }
 
+static void fmt_ver(char *buf, size_t n, int v) {
+    if (v < 0) snprintf(buf, n, "未導入");
+    else snprintf(buf, n, "%d.%d.%d", v >> 10, (v >> 4) & 0x3F, v & 0xF);
+}
+static void wait_a(const char *msg) {
+    say("%s", msg);
+    while (aptMainLoop()) {
+        hidScanInput();
+        u32 down = hidKeysDown();
+        if (down & (KEY_A | KEY_START)) break;
+        draw();
+        gspWaitForVBlank();
+    }
+}
+
 int main(void) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
@@ -273,29 +295,36 @@ int main(void) {
     font = C2D_FontLoadSystem(CFG_REGION_JPN);
     textBuf = C2D_TextBufNew(8192);
 
-    static u32 socBuf[0x100000 / 4];
-    bool netOk = R_SUCCEEDED(socInit(socBuf, sizeof(socBuf)));
-    bool amOk = R_SUCCEEDED(amInit());
-
+    // L+十字キー↑ジェスチャは通信初期化より前に、長めに受け付ける。
+    // (以前は初期化後の0.7秒だけだったため、押しながら起動しても
+    //  受付開始前に離してしまい全部の注入アプリで効かなかった)
     say("起動しています...");
-    say("L+十字キー↑を押しながらで更新確認");
-    // L+十字キー↑ジェスチャ: 押しながら起動で強制的に更新確認・再導入
+    say("更新確認: L+十字キー↑を押して");
     bool forceUpdate = false;
-    for (int i = 0; i < 42; i++) {
+    for (int i = 0; i < 90 && !forceUpdate; i++) {
         hidScanInput();
         u32 held = hidKeysHeld();
         if ((held & KEY_L) && (held & KEY_DUP)) forceUpdate = true;
         draw();
         gspWaitForVBlank();
     }
-    if (forceUpdate) say("L+↑: アップデートを確認します");
+    if (forceUpdate) say("L+↑を受け付けました。更新確認します");
+    static u32 socBuf[0x100000 / 4];
+    bool netOk = R_SUCCEEDED(socInit(socBuf, sizeof(socBuf)));
+    bool amOk = R_SUCCEEDED(amInit());
     int instVer = amOk ? installed_version() : -1;
+    bool updateFailed = false;
 
     if (netOk && amOk) {
-        char url[1024], sha[80];
+        char url[1024], sha[80], verStr[32] = "?";
         int ciaVer = -1;
         say("最新版を確認しています...");
-        if (fetch_entry(url, sizeof(url), sha, sizeof(sha), &ciaVer)) {
+        if (fetch_entry(url, sizeof(url), sha, sizeof(sha), &ciaVer,
+                        verStr, sizeof(verStr))) {
+            char ib[32], sb[32];
+            fmt_ver(ib, sizeof(ib), instVer);
+            fmt_ver(sb, sizeof(sb), ciaVer);
+            say("入ってる版 %s / ストア版 %s (%s)", ib, verStr, sb);
             if (forceUpdate || instVer < 0 || (ciaVer >= 0 && instVer < ciaVer)) {
                 char dst[256];
                 snprintf(dst, sizeof(dst), "sdmc:/cia/%s", CIA_FILE);
@@ -308,15 +337,19 @@ int main(void) {
                     say("注入版をアップデートしました。");
                 } else {
                     say("更新に失敗しました。");
+                    updateFailed = true;
                 }
             } else {
                 say("最新版です。");
             }
         } else {
-            say("最新版の確認ができませんでした(オフライン?)");
+            say("確認できませんでした: %s", fetchError);
+            updateFailed = true;
         }
     }
 
+    if (forceUpdate || updateFailed)
+        wait_a("Aボタンで進む");
     if (instVer >= 0) {
         say("%sを起動します...", LAUNCHER_NAME);
         if (R_SUCCEEDED(nsInit())) {

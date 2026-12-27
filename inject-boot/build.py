@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.6.0)。
+"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.7.0)。
 
 GodMode9 (GPL-3.0) の SCRIPT_RUNNER モードを使い、autorun.gm9 を
 VRAM に埋め込んだ .firm を作る。起動するだけで4アプリ全部を
@@ -24,7 +24,7 @@ PACK = CFW / "inject-pack" / "pack"
 SCR = PACK / "gm9" / "scripts"
 INJ = PACK / "gm9" / "inject"
 GM9SRC = CFW / "godmode9-ja" / "src"
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 INJECT_SECTIONS = [
     # (label, 表示名, .appファイル)
@@ -66,7 +66,7 @@ def transform(body: str, idx: int, app_file, ok_marker: str) -> str:
     for line in body.splitlines():
         if line.startswith("ask "):
             continue  # 確認なしで一括実行
-        line = line.replace("v1.5.0", f"v{VERSION}")
+        line = line.replace("v1.7.0", f"v{VERSION}")
         if app_file and line.startswith("fset $[TMDPATH]@B0C:8 "):
             size = (INJ / app_file).stat().st_size
             line = f"fset $[TMDPATH]@B0C:8 {size:016X}"

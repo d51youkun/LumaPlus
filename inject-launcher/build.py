@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""注入ランチャー4種をビルドし、注入パック v1.5.0 を生成する。
+"""注入ランチャー4種をビルドし、注入パック v1.7.0 を生成する。
 
 注入側は薄いランチャーにし、実体はSD版CIA。起動時に改造ストアを確認して
 未導入/旧版ならCIAを入れてからSD版を起動するので、以後の更新は
@@ -136,7 +136,7 @@ def main():
     # スクリプト更新: バージョン+ TMDサイズ(旧サイズ文字列を一括置換、二段)
     for name in ("LumaPlus-Inject.gm9", "LumaPlus-Restore.gm9"):
         t = (SCR / name).read_text()
-        t = t.replace("v1.4.0", "v1.5.0")
+        t = t.replace("v1.5.0", "v1.7.0")
         for app_file, (old, new) in sizes.items():
             t = t.replace(f"0000000000{old:06X}", f"@@{app_file}@@")
         for app_file, (old, new) in sizes.items():
@@ -145,7 +145,7 @@ def main():
     # README冒頭
     pack_readme = CFW / "inject-pack" / "pack" / "README.md"
     readme = pack_readme.read_text()
-    head = """# Luma+ 注入パック v1.5.0
+    head = """# Luma+ 注入パック v1.7.0
 
 - **注入側は薄いランチャーになりました**。実体はSD版CIAで、HOMEのアイコン
   (ダウンロードプレイ=チートストア / 思い出記録帳=日本語FBI /
@@ -153,11 +153,11 @@ def main():
   改造ストアを確認して未導入・旧版ならCIAを自動で入れてから起動します。
 - **以後の更新はCIAを入れるだけ**です(改造ストア / FBIのQR / アプリストア)。
   注入のやり直しは不要です。オフラインでも導入済みならそのまま起動します。
-- **L+十字キー↑を押しながら起動**で、アップデート確認と強制更新ができます。
+- **L+十字キー↑**でアップデート確認と強制更新ができます(起動直後の画面で押してもOK、受付表示が出ます)。結果画面はAで進みます。
 - 初回だけ、このパックで注入し直してください(従来通りGodMode9スクリプト)。
   復元(Restore)も従来通りです。**実機未確認**
 
-### FTPで上書きすべきファイル一覧（v1.5.0）
+### FTPで上書きすべきファイル一覧（v1.7.0）
 
 - `gm9/scripts/LumaPlus-Inject.gm9`
 - `gm9/scripts/LumaPlus-Restore.gm9`
@@ -172,24 +172,26 @@ def main():
 
 1. 上記6ファイルをFTPで上書き
 2. START押しながら電源ONでGodMode9 → HOME → Scripts... → **LumaPlus-Inject**
-   （冒頭に v1.5.0 表示を確認）→ 注入したい項目を実行
+   （冒頭に v1.7.0 表示を確認）→ 注入したい項目を実行
 3. 再起動してHOMEのアイコンから起動。初回はSD版CIAを自動取得して起動します
 
 ---
 
 """
-    if not readme.startswith("# Luma+ 注入パック v1.5.0"):
+    if readme.startswith("# Luma+ 注入パック"):
+        readme = readme.split("\n---\n", 1)[-1].lstrip("\n")
+    if True:
         pack_readme.write_text(head + readme)
         (CFW / "inject-pack" / "README.md").write_text(head + readme)
-    dist = CFW / "inject-pack" / "dist" / "InjectPack-1.5.0"
+    dist = CFW / "inject-pack" / "dist" / "InjectPack-1.7.0"
     if dist.exists():
         shutil.rmtree(dist)
     shutil.copytree(CFW / "inject-pack" / "pack", dist)
-    zpath = CFW / "inject-pack" / "InjectPack-1.5.0.zip"
+    zpath = CFW / "inject-pack" / "InjectPack-1.7.0.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(dist.rglob("*")):
             if p.is_file():
-                z.write(p, Path("InjectPack-1.5.0") / p.relative_to(dist))
+                z.write(p, Path("InjectPack-1.7.0") / p.relative_to(dist))
     print(zpath, zpath.stat().st_size, hashlib.sha256(zpath.read_bytes()).hexdigest())
 
 
