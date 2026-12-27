@@ -50,7 +50,9 @@ enum singleOptions
     ENABLESCREENFILTER, // Luma+: bit 15, default OFF
 };
 
-#define LUMAPLUS_VERSION "1.5.8"
+#ifndef LUMAPLUS_VERSION
+#define LUMAPLUS_VERSION "0.0.0-dev" /* fallback; real version from LUMAPLUS_VERSION.txt via Makefile */
+#endif
 
 enum multiOptions
 {
