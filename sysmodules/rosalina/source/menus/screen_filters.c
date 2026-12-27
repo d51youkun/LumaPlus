@@ -434,14 +434,21 @@ static void ScreenFiltersMenu_ApplyColorSettings(bool top)
     // Wait for VBlank as it's the only safe time to update the unlatched PDC LUT.
     // (spinwait - TODO tech debt). We use bottom VCount as there is only one possible
     // scan mode for bottom screen, ie. no 800px mode (3D or 800px 2D)
-    // Luma+ 1.5.2: bound the wait. At boot the display may not be
-    // scanning yet; spinning unbounded here froze HOME for ~10s.
-    for (u32 spin = 0; spin < 2000000; spin++)
+    // Luma+ 1.5.3: hard time bound (~25ms, just over one frame).
+    // The 1.5.2 spin-count bound could still burn seconds of MMIO
+    // reads while GSP was paused, freezing HOME on a black screen.
+    // If the GPU is not scanning yet (vBlank == 0), give up at once.
     {
-        u32 vCount = GPU_FB_BOTTOM_VCOUNT;
-        u32 vBlank = GPU_FB_BOTTOM_VBLANK;
-        if (vCount >= vBlank && vCount < vBlank + 4)
-            break;
+        u64 deadline = svcGetSystemTick() + SYSCLOCK_ARM11 / 40;
+        while (svcGetSystemTick() < deadline)
+        {
+            u32 vCount = GPU_FB_BOTTOM_VCOUNT;
+            u32 vBlank = GPU_FB_BOTTOM_VBLANK;
+            if (vBlank == 0)
+                break;
+            if (vCount >= vBlank && vCount < vBlank + 4)
+                break;
+        }
     }
 
     vu32 *lutElem;
@@ -562,9 +569,26 @@ void ScreenFiltersMenu_##name(void)\
     ScreenFiltersMenu_SetColorCurveCorrection(top, profile);\
 }
 
+static bool screenFilterEnabled(void)
+{
+    s64 out = 0;
+    if (R_FAILED(svcGetSystemInfo(&out, 0x10000, 3)))
+        return false;
+    return ((u32)out >> ENABLESCREENFILTER) & 1;
+}
+
 void ScreenFiltersMenu_RestoreSettings(void)
 {
     // Precondition: menu has not been entered
+
+    // Luma+ 1.5.3: filters are opt-in (default OFF). When off, never
+    // touch the GPU LUT at boot/shell-open, whatever values are stored.
+    // Also restore at most once per boot: shell-open notifications can
+    // fire repeatedly and each restore pauses GSP.
+    static bool restoredOnce = false;
+    if (restoredOnce || !screenFilterEnabled())
+        return;
+    restoredOnce = true;
 
     // Not initialized/default: return
     if (ScreenFiltersMenu_IsDefaultSettings())
