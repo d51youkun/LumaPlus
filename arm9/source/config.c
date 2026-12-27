@@ -668,7 +668,7 @@ static size_t saveLumaIniConfigToStr(char *out)
 
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
-        (int)CONFIG(HIDEHEALTHANDSAFETY),
+        0, // hide_health_and_safety removed in 1.5.6
         (int)CONFIG(ENABLECAPTURE), (int)CONFIG(ENABLESCREENFILTER)
     );
 
@@ -986,7 +986,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) アプリのスレッドをコア2へ振り分け",
                                                "( ) 本体設定にNAND名を表示",
                                                "( ) GBA起動画面を表示",
-                                               "( ) 「安全に使用するために」を非表示",
                                                "( ) 画面録画を有効化",
                                                "( ) 画面フィルターを有効化",
 
@@ -1067,18 +1066,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "GBAゲーム起動時に\n"
                                                  "GBAの起動画面を表示します。",
 
-
-                                                 "「安全に使用するために」の\n"
-                                                 "アイコンをHOMEから非表示\n"
-                                                 "にします(全リージョン)。\n\n"
-                                                 "消すのではなく非表示に\n"
-                                                 "するだけです。注入された\n"
-                                                 "FBIなども見えなくなります。\n"
-                                                 "起動自体は止めません。\n"
-                                                 "再起動後に反映され、オフに\n"
-                                                 "戻して再起動すると元に\n"
-                                                 "戻ります。",
-
                                                  "L+十字キー下+STARTで画面\n"
                                                  "録画の開始/停止ができます。\n\n"
                                                  "動画はSDカード直下のvideo\n"
@@ -1143,7 +1130,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = ISN3DS, .bit = REDIRECTAPPTHREADS },
         { .visible = true, .bit = PATCHVERSTRING },
         { .visible = true, .bit = SHOWGBABOOT },
-        { .visible = true, .bit = HIDEHEALTHANDSAFETY },
         { .visible = true, .bit = ENABLECAPTURE },
         { .visible = true, .bit = ENABLESCREENFILTER },
         { .visible = true, .bit = -1 },
