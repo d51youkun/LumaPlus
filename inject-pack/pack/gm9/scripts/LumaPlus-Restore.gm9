@@ -1,11 +1,11 @@
-# Luma+ Restore Script v1.4.0
+# Luma+ Restore Script v1.5.0
 # Restore Activity Log (0004001000020200) / Download Play from backup
 # Health & Safety restore removed in v1.3.1 (injection target abandoned).
 # Existing H&S backup files on SD are left untouched.
 # Target .app is resolved from TMD content ID (offset B04), never a fixed name.
 set SUCCESSMSG "完了しました。再起動してください。"
-echo "================================\n  Luma+ 復元スクリプト v1.4.0\n================================\n思い出記録帳・eShop・3DSサウンドを元に戻します。\nこの v1.4.0 表示が出ない場合は\n古いスクリプトです。FTPで\ngm9/scripts と gm9/inject の\nファイルを上書きしてください。"
-labelsel "Luma+ 復元スクリプト v1.4.0" "menu_*"
+echo "================================\n  Luma+ 復元スクリプト v1.5.0\n================================\n思い出記録帳・eShop・3DSサウンドを元に戻します。\nこの v1.5.0 表示が出ない場合は\n古いスクリプトです。FTPで\ngm9/scripts と gm9/inject の\nファイルを上書きしてください。"
+labelsel "Luma+ 復元スクリプト v1.5.0" "menu_*"
 
 @menu_Restore_Activity_Log
 set ALDIR 1:/title/00040010/00020200/content
@@ -29,7 +29,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.4.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.5.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -72,7 +72,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.4.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.5.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -116,7 +116,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.4.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.5.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -164,7 +164,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.4.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.5.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -218,7 +218,7 @@ set APPLIST "content内の.app一覧:"
 for $[ESDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "eShop v1.4.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "eShop v1.5.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -273,7 +273,7 @@ set APPLIST "content内の.app一覧:"
 for $[SNDDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "3DSサウンド v1.4.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "3DSサウンド v1.5.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
