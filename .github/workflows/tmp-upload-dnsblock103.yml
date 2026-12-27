@@ -1,0 +1,12 @@
+name: tmp-upload-dnsblock103
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload dnsblock-v1.0.3 tmp-dnsblock103/DnsBlock.cia tmp-dnsblock103/DnsBlock.3dsx --clobber
