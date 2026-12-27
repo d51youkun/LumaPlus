@@ -777,9 +777,14 @@ static bool writeLumaIniConfig(void)
     createLumaPlusDirs();
 
     // Atomic save: rotate current 設定.ini into the generation backups,
-    // then rename 設定.ini.tmp into place. See fs.c.
-    if (!rotateConfigBackups()) return false;
-    return fileWriteAtomic(tmpIniBuffer, LUMAPLUS_CONFIG_FILE, n);
+    // then rename 設定.ini.tmp into place. See fs.c. Rotation is
+    // best-effort only (1.5.5): a stuck backup must never block saving
+    // the actual settings.
+    (void)rotateConfigBackups();
+    if (fileWriteAtomic(tmpIniBuffer, LUMAPLUS_CONFIG_FILE, n))
+        return true;
+    // Last resort: plain overwrite.
+    return fileWrite(tmpIniBuffer, LUMAPLUS_CONFIG_FILE, n);
 }
 
 // ===========================================================
@@ -936,7 +941,10 @@ void writeConfig(bool isConfigOptions)
     else
     {
         updateMcu = !isConfigOptions && configData.bootConfig != oldConfig.bootConfig;
-        updateIni = isConfigOptions && (configData.config != oldConfig.config || configData.multiConfig != oldConfig.multiConfig);
+        // Luma+ 1.5.5: always write on config-menu save. The diff
+        // check made saves silently not happen (e.g. after template
+        // changes / removed keys), looking like settings not saving.
+        updateIni = isConfigOptions;
     }
 
     if (updateMcu)
