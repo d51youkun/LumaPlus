@@ -2,8 +2,13 @@
  *
  * L + DPadDown + START toggles recording in any title, without the
  * plugin loader. Both screens are stacked (top 400x240 over bottom
- * 320x240 centered) into a 400x480 MJPEG AVI at 12 fps with PCM
- * audio, saved to sdmc:/video/rec_<datetime>.avi. While recording,
+ * 320x240 centered) into a 400x480 QuickTime MOV (Photo-JPEG video + PCM audio,
+ * the same codecs as before, in a container phones and Macs
+ * open natively) at 12 fps, saved to
+ * sdmc:/video/rec_<datetime>.mov. There is no H.264/AAC
+ * hardware encoder on the 3DS (MVD is decode-only) and a
+ * software H.264+AAC encoder at this size would bring back
+ * the recording lag, so the codecs stay JPEG+PCM. While recording,
  * the LEDs glow red and a small red mark blinks at the top-right
  * of the top screen; the mark is drawn after each frame grab (and
  * the original pixels are restored before the next grab), so it
@@ -15,7 +20,7 @@
  * writes are buffered, so recording stays off the foreground
  * title's way. Frames carry
  * grab timestamps; if the encoder falls behind, the previous
- * frame is duplicated in the AVI so the video keeps real-time
+ * frame is duplicated in the MOV so the video keeps real-time
  * duration instead of playing back too fast.
  *
  * Audio: the DSP writes its final stereo mix (160 samples per
@@ -23,7 +28,7 @@
  * 0x1FF50000 / 0x1FF70000 (final mix at offset 0xA80, frame
  * counter in the last u16). A dedicated thread polls the frame
  * counters and copies each new final-mix frame into a ring
- * buffer; the encoder thread muxes it as a PCM audio track.
+ * buffer; the encoder thread muxes it as a PCM (sowt) audio track.
  * Titles using CSND instead of the DSP produce silence.
  *
  * GPL-3.0-or-later, same as the rest of Luma+.
@@ -73,7 +78,7 @@
 #define CAP_MEM_ADDR    0x0E000000
 #define CAP_MEM_SIZE(slots) \
     (((slots) * CAP_RAW_SIZE + CAP_RGB_SIZE + CAP_WRITE_BUF + \
-      2 * CAP_JPG_CAP + CAP_INDEX_MAX * 8 + \
+      2 * CAP_JPG_CAP + CAP_INDEX_MAX * 16 + \
       CAP_AUDIO_RING * 4 + 0xFFF) & ~0xFFFu)
 
 static u8 *capRaw[CAP_SLOTS_MAX]; // ring of raw framebuffer grabs
@@ -83,7 +88,7 @@ static u32 capWriteBufLen = 0;
 static u64 capLogicalPos = 0;     // file position incl. buffered bytes
 static u8 *capJpg;                // JPEG output
 static u8 *capPrevJpg;            // previous JPEG (for duplication)
-static u32 *capIndex;             // AVI idx1 (offset,size|audioFlag)
+static u32 *capIndex;             // MOV chunks: offset lo/hi, size, audio flag
 static s16 *capAudioRing;         // stereo PCM ring
 static int capSlots = 0;
 static bool capMemReady = false;
@@ -99,7 +104,6 @@ static IFile capFile;
 static bool capFileOpen = false;
 static u32 capFramesWritten = 0;
 static u32 capIndexEntries = 0;
-static u32 capMoviDataSize = 0;
 static u32 capPrevJpgSize = 0;
 static u32 capAudioWritten = 0; // stereo samples muxed so far
 
@@ -380,7 +384,16 @@ static void captureAudioThreadMain(void)
     }
 }
 
-// ---------- AVI writing (encoder thread) ----------
+// ---------- MOV writing (encoder thread) ----------
+//
+// QuickTime container: ftyp + wide + mdat (64-bit size, patched
+// at the end) + moov written on stop. Video samples are the
+// JPEG frames ('jpeg' / Photo-JPEG), audio is PCM16 stereo
+// ('sowt'), one chunk per video frame for both tracks. Chunk
+// offsets/sizes are kept in capIndex (16 bytes per chunk) and
+// turned into stco64/stsz/stsc tables in the moov. No extra
+// encoding work versus the old AVI, so quality, audio and the
+// lag countermeasures are unchanged.
 
 static Result capFlushWriteBuf(void)
 {
@@ -395,9 +408,9 @@ static Result capFlushWriteBuf(void)
     return res;
 }
 
-// Buffered: chunk headers, JPEGs and audio accumulate and reach
-// the SD card in 128 KB writes instead of many small FS calls,
-// which keeps the foreground title from stalling on FS traffic.
+// Buffered: JPEGs and audio accumulate and reach the SD card
+// in 128 KB writes instead of many small FS calls, which keeps
+// the foreground title from stalling on FS traffic.
 static Result capWrite(const void *buf, u32 len)
 {
     capLogicalPos += len;
@@ -423,63 +436,54 @@ static Result capWrite(const void *buf, u32 len)
     return 0;
 }
 
-static void capPutU32(u32 v) { capWrite(&v, 4); }
-static void capPutU16(u16 v) { capWrite(&v, 2); }
-static void capPutTag(const char *t) { capWrite(t, 4); }
-
-// Header layout (video + PCM audio):
-//   RIFF size@4, avih totalFrames@48, video strh length@140,
-//   audio strh length@264, movi list size@318, movi data@326.
-static void capWriteAviHeader(void)
+static void capPutBE32(u32 v)
 {
-    capPutTag("RIFF"); capPutU32(0); capPutTag("AVI ");
-    capPutTag("LIST"); capPutU32(294); capPutTag("hdrl");
-    capPutTag("avih"); capPutU32(56);
-    capPutU32(1000000 / CAP_FPS);
-    capPutU32(0); capPutU32(0); capPutU32(0x10);
-    capPutU32(0); // total frames (patch)
-    capPutU32(0); capPutU32(2); capPutU32(0);
-    capPutU32(CAP_WIDTH); capPutU32(CAP_HEIGHT);
-    capPutU32(0); capPutU32(0); capPutU32(0); capPutU32(0);
-    // video stream
-    capPutTag("LIST"); capPutU32(116); capPutTag("strl");
-    capPutTag("strh"); capPutU32(56);
-    capPutTag("vids"); capPutTag("MJPG");
-    capPutU32(0); capPutU32(0); capPutU32(0);
-    capPutU32(1); capPutU32(CAP_FPS); capPutU32(0);
-    capPutU32(0); // length (patch)
-    capPutU32(0); capPutU32(0xFFFFFFFF); capPutU32(0);
-    capPutU16(0); capPutU16(0); capPutU16(CAP_WIDTH); capPutU16(CAP_HEIGHT);
-    capPutTag("strf"); capPutU32(40);
-    capPutU32(40); capPutU32(CAP_WIDTH); capPutU32(CAP_HEIGHT);
-    capPutU16(1); capPutU16(24);
-    capPutTag("MJPG");
-    capPutU32(CAP_WIDTH * CAP_HEIGHT * 3);
-    capPutU32(0); capPutU32(0); capPutU32(0); capPutU32(0);
-    // audio stream (PCM16 stereo)
-    capPutTag("LIST"); capPutU32(94); capPutTag("strl");
-    capPutTag("strh"); capPutU32(56);
-    capPutTag("auds"); capPutU32(0);
-    capPutU32(0); capPutU32(0); capPutU32(0);
-    capPutU32(4); capPutU32(CAP_AUDIO_RATE * 4); capPutU32(0);
-    capPutU32(0); // length in samples (patch)
-    capPutU32(0); capPutU32(0xFFFFFFFF); capPutU32(4);
-    capPutU16(0); capPutU16(0); capPutU16(0); capPutU16(0);
-    capPutTag("strf"); capPutU32(18);
-    capPutU16(1); capPutU16(2); // PCM, stereo
-    capPutU32(CAP_AUDIO_RATE);
-    capPutU32(CAP_AUDIO_RATE * 4);
-    capPutU16(4); capPutU16(16); capPutU16(0);
-    capPutTag("LIST"); capPutU32(0); capPutTag("movi"); // size patched
+    u8 b[4] = { v >> 24, v >> 16, v >> 8, v };
+    capWrite(b, 4);
+}
+static void capPutBE64(u64 v) { capPutBE32(v >> 32); capPutBE32((u32)v); }
+static void capPutBE16(u16 v)
+{
+    u8 b[2] = { v >> 8, v };
+    capWrite(b, 2);
+}
+static void capPutTag(const char *t) { capWrite(t, 4); }
+static void capPutZeros(u32 n)
+{
+    static const u8 zeros[64] = { 0 };
+    while (n)
+    {
+        u32 chunk = n > sizeof(zeros) ? sizeof(zeros) : n;
+        capWrite(zeros, chunk);
+        n -= chunk;
+    }
+}
+static void capAtom(u32 size, const char *type)
+{
+    capPutBE32(size);
+    capPutTag(type);
 }
 
-static void capPatchU32(u64 offset, u32 v)
+// ftyp(20) + wide(8) + mdat header(16, 64-bit size patched on
+// stop at offset 36). Sample data starts at offset 44.
+#define CAP_MDAT_HEADER_OFF 28
+static void capWriteMovHeader(void)
+{
+    capAtom(20, "ftyp");
+    capPutTag("qt  "); capPutBE32(0x200); capPutTag("qt  ");
+    capAtom(8, "wide");
+    capPutBE32(1); capPutTag("mdat"); capPutBE64(0);
+}
+
+static void capPatchBE64(u64 offset, u64 v)
 {
     capFlushWriteBuf();
     u64 saved = capFile.pos;
     capFile.pos = offset;
+    u8 b[8] = { v >> 56, v >> 48, v >> 40, v >> 32,
+                v >> 24, v >> 16, v >> 8, v };
     u64 total = 0;
-    IFile_Write(&capFile, &total, &v, 4, 0);
+    IFile_Write(&capFile, &total, b, 8, 0);
     capFile.pos = saved;
 }
 
@@ -487,26 +491,11 @@ static void capAddIndex(u32 size, bool audio)
 {
     if (capIndexEntries >= CAP_INDEX_MAX)
         return;
-    capIndex[capIndexEntries * 2] = capMoviDataSize + 4;
-    capIndex[capIndexEntries * 2 + 1] = size | (audio ? 0x80000000u : 0);
+    capIndex[capIndexEntries * 4] = (u32)capLogicalPos;
+    capIndex[capIndexEntries * 4 + 1] = (u32)(capLogicalPos >> 32);
+    capIndex[capIndexEntries * 4 + 2] = size;
+    capIndex[capIndexEntries * 4 + 3] = audio ? 1 : 0;
     capIndexEntries++;
-}
-
-// Write one movi chunk (header + data + pad) and its index entry.
-// data may be NULL when size is 0.
-static void capWriteChunk(const char *tag, const void *data, u32 size, bool audio)
-{
-    capAddIndex(size, audio);
-    capPutTag(tag);
-    capPutU32(size);
-    if (size)
-        capWrite(data, size);
-    if (size & 1)
-    {
-        u8 zero = 0;
-        capWrite(&zero, 1);
-    }
-    capMoviDataSize += 8 + ((size + 1) & ~1u);
 }
 
 // Mux the audio that belongs to the video frames written so far.
@@ -529,8 +518,6 @@ static void capWriteAudio(void)
     u32 fromRing = need < avail ? need : avail;
 
     capAddIndex(need * 4, true);
-    capPutTag("01wb");
-    capPutU32(need * 4);
     u32 done = 0;
     while (done < fromRing)
     {
@@ -551,15 +538,213 @@ static void capWriteAudio(void)
         capWrite(silence, chunk * 4);
         done += chunk;
     }
-    capMoviDataSize += 8 + need * 4;
     capAudioWritten = expected;
 }
 
 static void capWriteVideoFrame(const u8 *jpg, u32 jpgSize)
 {
-    capWriteChunk("00dc", jpg, jpgSize, false);
+    capAddIndex(jpgSize, false);
+    capWrite(jpg, jpgSize);
     capFramesWritten++;
     capWriteAudio();
+}
+
+// ---- moov construction (on stop) ----
+
+static void capWriteMatrix(void)
+{
+    capPutBE32(0x00010000); capPutBE32(0); capPutBE32(0);
+    capPutBE32(0); capPutBE32(0x00010000); capPutBE32(0);
+    capPutBE32(0); capPutBE32(0); capPutBE32(0x40000000);
+}
+
+static void capWriteHdlr(const char *handler, const char *name)
+{
+    u32 nameLen = strlen(name);
+    capAtom(8 + 4 + 4 + 4 + 12 + 1 + nameLen, "hdlr");
+    capPutBE32(0);            // version/flags
+    capPutTag("mhlr");
+    capPutTag(handler);
+    capPutZeros(12);          // reserved
+    u8 len = (u8)nameLen;     // Pascal string
+    capWrite(&len, 1);
+    capWrite(name, nameLen);
+}
+
+static void capWriteDinf(void)
+{
+    capAtom(36, "dinf");
+    capAtom(28, "dref");
+    capPutBE32(0);            // version/flags
+    capPutBE32(1);            // entry count
+    capAtom(12, "url ");
+    capPutBE32(1);            // self-contained
+}
+
+// Sample tables for one track. Audio samples are fixed-size
+// (4 bytes, stereo frame) with a variable count per chunk;
+// video samples are the JPEGs, one per chunk.
+static u32 capTrackStblSize(bool audio, u32 chunks, u32 stscEntries)
+{
+    u32 stsd = audio ? 52 : 128;
+    u32 stsz = audio ? 20 : 20 + capFramesWritten * 4;
+    return 8 + stsd + 24 + (16 + stscEntries * 12) + stsz +
+           (16 + chunks * 8);
+}
+
+static void capWriteStbl(bool audio, u32 chunks, u32 stscEntries)
+{
+    capAtom(capTrackStblSize(audio, chunks, stscEntries), "stbl");
+    if (!audio)
+    {
+        capAtom(128, "stsd");
+        capPutBE32(0); capPutBE32(1);
+        capAtom(112, "jpeg");
+        capPutZeros(6); capPutBE16(1);      // reserved, data ref
+        capPutBE16(0); capPutBE16(0);       // version, revision
+        capPutTag("Luma");                  // vendor
+        capPutBE32(0);                      // temporal quality
+        capPutBE32(0x00000200);             // spatial quality
+        capPutBE16(CAP_WIDTH); capPutBE16(CAP_HEIGHT);
+        capPutBE32(0x00480000);             // 72 dpi horizontal
+        capPutBE32(0x00480000);             // 72 dpi vertical
+        capPutBE32(0);                      // reserved
+        capPutBE16(1);                      // frame count
+        u8 name[32] = { 0 };                // compressor name
+        const char *label = "Luma+ MJPEG";
+        name[0] = strlen(label);
+        memcpy(name + 1, label, strlen(label));
+        capWrite(name, 32);
+        capPutBE16(0x18);                   // depth 24
+        capPutBE16(0xFFFF);                 // no color table
+        capAtom(10, "fiel");                // progressive
+        capPutBE16(0x0100);                 // 1 field, no ordering
+        capAtom(16, "pasp");                // square pixels
+        capPutBE32(1); capPutBE32(1);
+    }
+    else
+    {
+        capAtom(52, "stsd");
+        capPutBE32(0); capPutBE32(1);
+        capAtom(36, "sowt");
+        capPutZeros(6); capPutBE16(1);      // reserved, data ref
+        capPutBE16(0); capPutBE16(0);       // version, revision
+        capPutZeros(4);                     // vendor
+        capPutBE16(2);                      // channels
+        capPutBE16(16);                     // sample size
+        capPutBE16(0);                      // compression
+        capPutBE16(0);                      // packet size
+        capPutBE32(CAP_AUDIO_RATE << 16);   // sample rate 16.16
+    }
+    // stts: constant sample duration
+    capAtom(24, "stts");
+    capPutBE32(0); capPutBE32(1);
+    capPutBE32(audio ? capAudioWritten : capFramesWritten);
+    capPutBE32(1);
+    // stsc
+    capAtom(16 + stscEntries * 12, "stsc");
+    capPutBE32(0); capPutBE32(stscEntries);
+    if (!audio)
+    {
+        capPutBE32(1); capPutBE32(1); capPutBE32(1);
+    }
+    else
+    {
+        u32 chunkNo = 0, prevSamples = 0;
+        for (u32 i = 0; i < capIndexEntries; i++)
+        {
+            if (!capIndex[i * 4 + 3])
+                continue;
+            chunkNo++;
+            u32 samples = capIndex[i * 4 + 2] / 4;
+            if (samples != prevSamples)
+            {
+                capPutBE32(chunkNo);
+                capPutBE32(samples);
+                capPutBE32(1);
+                prevSamples = samples;
+            }
+        }
+    }
+    // stsz
+    if (audio)
+    {
+        capAtom(20, "stsz");
+        capPutBE32(0);
+        capPutBE32(4);                      // fixed sample size
+        capPutBE32(capAudioWritten);
+    }
+    else
+    {
+        capAtom(20 + capFramesWritten * 4, "stsz");
+        capPutBE32(0);
+        capPutBE32(0);                      // variable sizes
+        capPutBE32(capFramesWritten);
+        for (u32 i = 0; i < capIndexEntries; i++)
+            if (!capIndex[i * 4 + 3])
+                capPutBE32(capIndex[i * 4 + 2]);
+    }
+    // co64: chunk offsets
+    capAtom(16 + chunks * 8, "co64");
+    capPutBE32(0); capPutBE32(chunks);
+    for (u32 i = 0; i < capIndexEntries; i++)
+        if ((capIndex[i * 4 + 3] != 0) == audio)
+            capPutBE64(capIndex[i * 4] |
+                       ((u64)capIndex[i * 4 + 1] << 32));
+}
+
+static void capWriteTrak(bool audio, u32 chunks, u32 stscEntries,
+                         u32 movieDurationMs)
+{
+    u32 minfSize = 8 + (audio ? 16 : 20) + 36 +
+                   capTrackStblSize(audio, chunks, stscEntries);
+    u32 mdiaSize = 8 + 32 +
+                   (8 + 4 + 4 + 4 + 12 + 1 + 12) + minfSize;
+    capAtom(8 + 92 + mdiaSize, "trak");
+    // tkhd
+    capAtom(92, "tkhd");
+    capPutBE32(3);                          // version/flags: enabled+in movie
+    capPutBE32(0); capPutBE32(0);           // creation, modification
+    capPutBE32(audio ? 2 : 1);              // track ID
+    capPutBE32(0);                          // reserved
+    capPutBE32(movieDurationMs);
+    capPutZeros(8);                         // reserved
+    capPutBE16(0);                          // layer
+    capPutBE16(audio ? 1 : 0);              // alternate group
+    capPutBE16(audio ? 0x0100 : 0);         // volume
+    capPutBE16(0);                          // reserved
+    capWriteMatrix();
+    capPutBE32(audio ? 0 : CAP_WIDTH << 16);
+    capPutBE32(audio ? 0 : CAP_HEIGHT << 16);
+    // mdia
+    capAtom(mdiaSize, "mdia");
+    capAtom(32, "mdhd");
+    capPutBE32(0);                          // version/flags
+    capPutBE32(0); capPutBE32(0);           // creation, modification
+    capPutBE32(audio ? CAP_AUDIO_RATE : CAP_FPS); // timescale
+    capPutBE32(audio ? capAudioWritten : capFramesWritten);
+    capPutBE16(0x55C4);                     // language: und
+    capPutBE16(0);                          // pre-defined
+    capWriteHdlr(audio ? "soun" : "vide",
+                 audio ? "SoundHandler" : "VideoHandler");
+    // minf
+    capAtom(minfSize, "minf");
+    if (audio)
+    {
+        capAtom(16, "smhd");
+        capPutBE32(0);                      // version/flags
+        capPutBE16(0);                      // balance
+        capPutBE16(0);                      // reserved
+    }
+    else
+    {
+        capAtom(20, "vmhd");
+        capPutBE32(1);                      // version/flags
+        capPutBE16(0);                      // graphics mode
+        capPutBE16(0); capPutBE16(0); capPutBE16(0); // opcolor
+    }
+    capWriteDinf();
+    capWriteStbl(audio, chunks, stscEntries);
 }
 
 static void capFinishFile(void)
@@ -567,23 +752,52 @@ static void capFinishFile(void)
     if (!capFileOpen)
         return;
     capWriteAudio();
-    capPutTag("idx1");
-    capPutU32(capIndexEntries * 16);
+    capFlushWriteBuf();
+    // Patch the mdat 64-bit size now that all samples are in.
+    capPatchBE64(CAP_MDAT_HEADER_OFF + 8,
+                 capLogicalPos - CAP_MDAT_HEADER_OFF);
+
+    u32 videoChunks = 0, audioChunks = 0, audioStsc = 0;
+    u32 prevSamples = 0;
     for (u32 i = 0; i < capIndexEntries; i++)
     {
-        u32 size = capIndex[i * 2 + 1];
-        capPutTag(size & 0x80000000u ? "01wb" : "00dc");
-        capPutU32(0x10); // keyframe
-        capPutU32(capIndex[i * 2]);
-        capPutU32(size & 0x7FFFFFFFu);
+        if (capIndex[i * 4 + 3])
+        {
+            audioChunks++;
+            u32 samples = capIndex[i * 4 + 2] / 4;
+            if (samples != prevSamples)
+            {
+                audioStsc++;
+                prevSamples = samples;
+            }
+        }
+        else
+            videoChunks++;
     }
+    u32 movieDurationMs = (u32)(((u64)capFramesWritten * 1000) / CAP_FPS);
+
+    u32 videoTrak = 8 + 92 + 8 + 32 + 45 +
+        (8 + 20 + 36 + capTrackStblSize(false, videoChunks, 1));
+    u32 audioTrak = 8 + 92 + 8 + 32 + 45 +
+        (8 + 16 + 36 + capTrackStblSize(true, audioChunks, audioStsc));
+    capAtom(8 + 108 + videoTrak + audioTrak, "moov");
+    // mvhd
+    capAtom(108, "mvhd");
+    capPutBE32(0);                          // version/flags
+    capPutBE32(0); capPutBE32(0);           // creation, modification
+    capPutBE32(1000);                       // timescale
+    capPutBE32(movieDurationMs);
+    capPutBE32(0x00010000);                 // rate 1.0
+    capPutBE16(0x0100);                     // volume 1.0
+    capPutBE16(0);                          // reserved
+    capPutZeros(8);                         // reserved
+    capWriteMatrix();
+    capPutZeros(24);                        // pre-defined
+    capPutBE32(3);                          // next track ID
+    capWriteTrak(false, videoChunks, 1, movieDurationMs);
+    capWriteTrak(true, audioChunks, audioStsc, movieDurationMs);
+
     capFlushWriteBuf();
-    u64 fileSize = capLogicalPos;
-    capPatchU32(4, (u32)fileSize - 8);
-    capPatchU32(48, capFramesWritten);
-    capPatchU32(140, capFramesWritten);
-    capPatchU32(264, capAudioWritten);
-    capPatchU32(318, capMoviDataSize + 4);
     IFile_Flush(&capFile);
     IFile_Close(&capFile);
     capFileOpen = false;
@@ -665,7 +879,7 @@ static bool captureAllocMem(void)
         capJpg = capWriteBuf + CAP_WRITE_BUF;
         capPrevJpg = capJpg + CAP_JPG_CAP;
         capIndex = (u32 *)(capPrevJpg + CAP_JPG_CAP);
-        capAudioRing = (s16 *)((u8 *)capIndex + CAP_INDEX_MAX * 8);
+        capAudioRing = (s16 *)((u8 *)capIndex + CAP_INDEX_MAX * 16);
         capSlots = slots;
         capMemReady = true;
         return true;
@@ -718,9 +932,9 @@ static bool captureStart(void)
 
     char dateTimeStr[32];
     dateTimeToString(dateTimeStr, osGetTime(), true);
-    // dateTimeStr: YYYY-MM-DD_HH-MM-SS.mmm -> rec_YYYYMMDD_HHMMSS.avi
+    // dateTimeStr: YYYY-MM-DD_HH-MM-SS.mmm -> rec_YYYYMMDD_HHMMSS.mov
     char name[64];
-    sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s.avi",
+    sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s.mov",
             dateTimeStr, dateTimeStr + 5, dateTimeStr + 8,
             dateTimeStr + 11, dateTimeStr + 14, dateTimeStr + 17);
 
@@ -731,7 +945,7 @@ static bool captureStart(void)
         if (R_FAILED(LumaPlus_OpenFile(&probe, ARCHIVE_SDMC, name, FS_OPEN_READ)))
             break;
         IFile_Close(&probe);
-        sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s_%d.avi",
+        sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s_%d.mov",
                 dateTimeStr, dateTimeStr + 5, dateTimeStr + 8,
                 dateTimeStr + 11, dateTimeStr + 14, dateTimeStr + 17, n);
     }
@@ -745,7 +959,6 @@ static bool captureStart(void)
     capLogicalPos = 0;
     capFramesWritten = 0;
     capIndexEntries = 0;
-    capMoviDataSize = 0;
     capPrevJpgSize = 0;
     capAudioWritten = 0;
     capAudioRingWrite = 0;
@@ -754,7 +967,7 @@ static bool captureStart(void)
     capDspCounter[1] = captureDspCounter(1);
     for (int i = 0; i < CAP_SLOTS_MAX; i++)
         capSlotState[i] = 0;
-    capWriteAviHeader();
+    capWriteMovHeader();
 
     capStartTickMs = captureNowMs();
     capNextGrabTick3 = capStartTickMs * 3;
