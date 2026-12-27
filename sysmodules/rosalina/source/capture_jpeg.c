@@ -1,6 +1,6 @@
 /* Luma+ built-in screen recording: minimal baseline JPEG encoder
-   (4:2:2, standard Huffman tables, integer-only).
-   Input: RGB888, width multiple of 16, height multiple of 8.
+   (4:2:0, standard Huffman tables, integer-only).
+   Input: RGB888, width and height multiples of 16.
    GPL-3.0-or-later, same as the rest of Luma+. */
 
 #include <3ds.h>
@@ -203,7 +203,7 @@ static void EncodeBlock(Writer *w, const s16 *blk, const u32 *qinv,
 u32 CaptureJpeg_Encode(const u8 *rgb, int width, int height, int quality,
                        u8 *out, u32 outCapacity)
 {
-    if (!rgb || !out || width % 16 || height % 8) return 0;
+    if (!rgb || !out || width % 16 || height % 16) return 0;
     if (quality < 1) quality = 1;
     if (quality > 100) quality = 100;
     int scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
@@ -242,7 +242,7 @@ u32 CaptureJpeg_Encode(const u8 *rgb, int width, int height, int quality,
     }
     WriterMarker(&w, 0xC0); WriterU16(&w, 17); WriterByte(&w, 8); // SOF0
     WriterU16(&w, (u16)height); WriterU16(&w, (u16)width); WriterByte(&w, 3);
-    WriterByte(&w, 1); WriterByte(&w, 0x21); WriterByte(&w, 0); // Y 2x1
+    WriterByte(&w, 1); WriterByte(&w, 0x22); WriterByte(&w, 0); // Y 2x2
     WriterByte(&w, 2); WriterByte(&w, 0x11); WriterByte(&w, 1);
     WriterByte(&w, 3); WriterByte(&w, 0x11); WriterByte(&w, 1);
     struct { const u8 *bits; const u8 *vals; int n; u8 id; } dhts[4] = {
@@ -262,33 +262,39 @@ u32 CaptureJpeg_Encode(const u8 *rgb, int width, int height, int quality,
     WriterByte(&w, 0); WriterByte(&w, 63); WriterByte(&w, 0);
 
     int predY = 0, predCb = 0, predCr = 0;
-    /* 4:2:2 MCU = 16x8: Y,Y,Cb,Cr. Integer YCbCr (BT.601, 8-bit). */
-    for (int my = 0; my < height; my += 8)
+    /* 4:2:0 MCU = 16x16: Y,Y,Y,Y,Cb,Cr (25% fewer DCTs than 4:2:2,
+       which keeps recording load off the foreground title).
+       Integer YCbCr (BT.601, 8-bit). */
+    for (int my = 0; my < height; my += 16)
         for (int mx = 0; mx < width; mx += 16)
         {
-            for (int bx = 0; bx < 2; bx++)
-            {
-                s16 blk[64];
-                for (int y = 0; y < 8; y++)
+            for (int by = 0; by < 2; by++)
+                for (int bx = 0; bx < 2; bx++)
                 {
-                    const u8 *p = rgb + ((my + y) * width + mx + bx * 8) * 3;
-                    for (int x = 0; x < 8; x++, p += 3)
-                        blk[y * 8 + x] = (s16)(((77 * p[0] + 150 * p[1] + 29 * p[2] + 128) >> 8) - 128);
+                    s16 blk[64];
+                    for (int y = 0; y < 8; y++)
+                    {
+                        const u8 *p = rgb + ((my + by * 8 + y) * width + mx + bx * 8) * 3;
+                        for (int x = 0; x < 8; x++, p += 3)
+                            blk[y * 8 + x] = (s16)(((77 * p[0] + 150 * p[1] + 29 * p[2] + 128) >> 8) - 128);
+                    }
+                    EncodeBlock(&w, blk, lumInv, &dcL, &acL, &predY);
                 }
-                EncodeBlock(&w, blk, lumInv, &dcL, &acL, &predY);
-            }
             for (int comp = 0; comp < 2; comp++)
             {
                 s16 blk[64];
                 for (int y = 0; y < 8; y++)
                 {
-                    const u8 *p = rgb + ((my + y) * width + mx) * 3;
-                    for (int x = 0; x < 8; x++, p += 6)
+                    const u8 *p = rgb + ((my + y * 2) * width + mx) * 3;
+                    const u8 *q = p + width * 3;
+                    for (int x = 0; x < 8; x++, p += 6, q += 6)
                     {
-                        int r = p[0] + p[3], g = p[1] + p[4], b = p[2] + p[5];
+                        int r = p[0] + p[3] + q[0] + q[3];
+                        int g = p[1] + p[4] + q[1] + q[4];
+                        int b = p[2] + p[5] + q[2] + q[5];
                         blk[y * 8 + x] = comp == 0
-                            ? (s16)(((-43 * r - 85 * g + 128 * b + 256) >> 9))
-                            : (s16)(((128 * r - 107 * g - 21 * b + 256) >> 9));
+                            ? (s16)(((-43 * r - 85 * g + 128 * b + 512) >> 10))
+                            : (s16)(((128 * r - 107 * g - 21 * b + 512) >> 10));
                     }
                 }
                 EncodeBlock(&w, blk, chrInv, &dcC, &acC, comp == 0 ? &predCb : &predCr);
