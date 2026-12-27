@@ -63,11 +63,15 @@ ldr r1, =0x1ec46000 @ HID reg address.
 mov r3, #0xf00
 orr r3, #0xff
 
-@ HID reg. Copy +20 => +0 if remote is not exactly 0xfff. Else, pass local through.
-ldr r1, [r1]        @ Read HID reg.
+@ HID reg. Merge local and remote buttons (active-low AND), so the
+@ 3DS's own buttons and browser input both work at the same time.
+ldr r1, [r1]        @ Read HID reg (local).
 ldr r2, [r0, #20]   @ Load remote HID reg.
-cmp r2, r3          @ Is remote 0xfff?
-movne r1, r2        @ If not, load remote.
+and r2, r2, r3      @ remote low 12 bits
+and r6, r1, r3      @ local low 12 bits
+and r6, r6, r2      @ pressed if either side presses
+bic r1, r1, r3      @ keep local upper bits
+orr r1, r1, r6
 str r1, [r0]
 
 @ Touch screen. Copy +24 => +4 if remote is not exactly 0x2000000. Else, pass local through (+12 => +4)

@@ -29,9 +29,10 @@ small{color:#aaa;display:block;margin:6px;line-height:1.6}
 </style></head><body>
 <h1>3DS 画面共有</h1><div id="st">接続中…</div>
 <div id="wrap"><img id="scr" src="/api/stream" alt="3DS画面"></div>
+<div class="pad"><button id="rec">● 録画開始</button><span id="recst"></span></div>
 <div class="pad" id="btns"></div>
 <small>キーボード: A/B/X/Y/L/Rキー=同名ボタン、矢印=十字キー、WASD=スライドパッド、Enter=START、Backspace=SELECT、H=HOME<br>
-Joy-Con/コントローラー: そのまま使えます(右=A、下=B、上=X、左=Y)。下画面をタップでタッチ。</small>
+Joy-Con/コントローラー: そのまま使えます(右=A、下=B、上=X、左=Y)。下画面をタップでタッチ。3DS本体の入力も同時に効きます。録画はこのブラウザ側で高画質エンコードして保存できます(端末録画も従来通り使えます)。</small>
 <script>
 const BITS={A:1,B:2,SELECT:4,START:8,DRIGHT:16,DLEFT:32,DUP:64,DDOWN:128,R:256,L:512,X:1024,Y:2048,HOME:65536};
 let state={b:0,cx:0,cy:0,tx:-1,ty:-1};
@@ -101,6 +102,51 @@ setInterval(()=>{
     send();
   }
 },50);
+
+// Web録画: 表示中の画面を2倍(800x960)に拡大してブラウザ側で
+// 高ビットレートエンコード。3DS側の処理は増えない。
+let recorder=null,recChunks=[],recTimer=null,recStart=0,recExt="webm";
+const recBtn=document.getElementById("rec"),recSt=document.getElementById("recst");
+recBtn.addEventListener("click",()=>{
+  if(recorder&&recorder.state==="recording"){recorder.stop();return;}
+  if(!window.MediaRecorder){recSt.textContent="このブラウザは録画に対応していません";return;}
+  const cv=document.createElement("canvas");cv.width=800;cv.height=960;
+  const cx2=cv.getContext("2d");cx2.imageSmoothingEnabled=false;
+  const draw=()=>{try{cx2.drawImage(scr,0,0,800,960);}catch(e){}};
+  draw();
+  const types=[["video/mp4;codecs=avc1.640028,mp4a.40.2","mp4"],["video/mp4","mp4"],
+    ["video/webm;codecs=vp9","webm"],["video/webm;codecs=vp8","webm"],["video/webm","webm"]];
+  let mime="";
+  for(const [t,ext] of types){if(MediaRecorder.isTypeSupported(t)){mime=t;recExt=ext;break;}}
+  try{
+    recorder=new MediaRecorder(cv.captureStream(15),
+      {mimeType:mime||undefined,videoBitsPerSecond:12000000});
+  }catch(e){recSt.textContent="録画を開始できません: "+e;return;}
+  recChunks=[];
+  recorder.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data);};
+  recorder.onstop=()=>{
+    clearInterval(recTimer);
+    const blob=new Blob(recChunks,{type:mime||"video/webm"});
+    const a=document.createElement("a");
+    const d=new Date(),pad=n=>String(n).padStart(2,"0");
+    a.href=URL.createObjectURL(blob);
+    a.download="3ds_"+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"_"+
+      pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+"."+recExt;
+    a.textContent="録画を保存 ("+(blob.size/1048576).toFixed(1)+"MB)";
+    a.style.cssText="color:#9cf;font-size:18px";
+    recSt.textContent="";recSt.appendChild(a);
+    recBtn.textContent="● 録画開始";recBtn.classList.remove("on");
+  };
+  recorder.start(1000);
+  recStart=Date.now();
+  recTimer=setInterval(()=>{
+    draw();
+    const sec=Math.floor((Date.now()-recStart)/1000);
+    recSt.textContent="録画中 "+Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+  },50);
+  recBtn.textContent="■ 録画停止";recBtn.classList.add("on");
+});
+
 async function status(){
   try{const s=await(await fetch("/api/status")).json();
     document.getElementById("st").textContent=s.online?"共有中("+s.frames+"フレーム)":"3DSで L+R+十字キー下 を押して共有を開始してください";

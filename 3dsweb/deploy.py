@@ -57,7 +57,7 @@ def main():
         "bindings": [
             {"type": "durable_object_namespace", "name": "RELAY", "class_name": "Relay"}
         ],
-        "migrations": {"new_tag": "v1", "steps": [{"new_sqlite_classes": ["Relay"]}]},
+        # 既存DOの更新ではmigration不要(初回のみ必要だった)
     }
     body, ctype = multipart([
         ("metadata", None, json.dumps(metadata).encode(), "application/json"),

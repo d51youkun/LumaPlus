@@ -1,7 +1,7 @@
 /* Luma+ screen share & web control (see screenshare.h).
  *
  * The menu thread grabs both framebuffers (raw column copy via
- * kernel backdoor, same as recording) at ~5 fps; a low-priority
+ * kernel backdoor, same as recording) at ~8 fps; a low-priority
  * thread converts + JPEG-encodes and POSTs each frame over plain
  * HTTP to the relay Worker (3dsweb.by-youhei.workers.dev). The
  * POST response carries the current browser input state, which is
@@ -9,7 +9,7 @@
  * title (HOME, games) can be operated from the browser.
  * Passwordless per user request; sharing only runs while toggled
  * on and auto-stops after 30 minutes (Worker free-quota guard:
- * ~5 requests/sec while sharing).
+ * ~8 requests/sec while sharing).
  *
  * GPL-3.0-or-later, same as the rest of Luma+.
  */
@@ -32,8 +32,8 @@
 
 #define SS_WIDTH     400
 #define SS_HEIGHT    480
-#define SS_QUALITY   72
-#define SS_INTERVAL_MS 200
+#define SS_QUALITY   88
+#define SS_INTERVAL_MS 125
 #define SS_MAX_MS    (30 * 60 * 1000)
 #define SS_COMBO     (KEY_L | KEY_R | KEY_DDOWN)
 #define SS_HOST      "3dsweb.by-youhei.workers.dev"
