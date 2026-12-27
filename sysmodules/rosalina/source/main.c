@@ -274,7 +274,6 @@ int main(void)
     MyThread *taskRunnerThread = taskRunnerCreateThread();
     MyThread *errDispThread = errDispCreateThread();
     bootdiagCreateThread();
-    UpdateDelete_StartAutoDeleteThread(); // Luma+: auto-delete update pending titles
     Capture_Init(); // Luma+: built-in screen recording
 
     if (R_FAILED(ServiceManager_Run(services, notifications, NULL)))
