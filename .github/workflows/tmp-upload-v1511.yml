@@ -1,0 +1,14 @@
+name: tmp-upload-v1511
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.5.11 tmp1511/LumaPlus-1.5.11.zip tmp1511/boot.firm tmp1511/FBI-JP.cia --title "Luma+ v1.5.11" --notes-file tmp1511/notes.md

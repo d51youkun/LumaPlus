@@ -27,6 +27,7 @@
 #include <3ds.h>
 #include "menus/miscellaneous.h"
 #include "menus/update_delete.h"
+#include "menus/video_share.h"
 #include "luma_config.h"
 #include "input_redirection.h"
 #include "ntp.h"
@@ -76,6 +77,7 @@ Menu miscellaneousMenu = {
         { "DSPファームウェアをダンプ", METHOD, .method = &MiscellaneousMenu_DumpDspFirm },
         { "温度を華氏で表示", METHOD, .method = &MiscellaneousMenu_ToggleTemperatureUnit },
         { "アップデートを消す...", METHOD, .method = &MiscellaneousMenu_DeleteUpdates },
+        { "録画をスマホへ送る", METHOD, .method = &MiscellaneousMenu_ShareLatestVideo },
         {},
     }
 };
