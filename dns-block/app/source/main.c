@@ -16,8 +16,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
-#define APP_VERSION "1.0.1"
+#define APP_VERSION "1.0.2"
 
 // 90DNS (任天堂サーバーをブロックする公開DNS)
 static const u8 DNS_PRIMARY[4]   = {163, 172, 141, 219};
@@ -99,12 +100,23 @@ static Result aci_cmd_u32(u32 header, u32 arg, u32 *out) {
     return rc;
 }
 
+// ac:iのgetterは返信を静的バッファで返す(SSID取得と同じ方式)。
+// 静的バッファを用意しないとac側がsvcBreakしてカーネルパニックになる(v1.0.0実機)。
 static Result aci_get_u32(u32 header, u32 *out) {
     u32 *cmd = getThreadCommandBuffer();
+    u32 *staticBufs = getThreadStaticBuffers();
+    static u32 recvBuf __attribute__((aligned(4)));
+    u32 savedDesc = staticBufs[0];
+    u32 savedPtr = staticBufs[1];
+    recvBuf = 0;
+    staticBufs[0] = IPC_Desc_StaticBuffer(sizeof(recvBuf), 0);
+    staticBufs[1] = (u32)&recvBuf;
     cmd[0] = header;
     Result rc = svcSendSyncRequest(aciHandle);
+    staticBufs[0] = savedDesc;
+    staticBufs[1] = savedPtr;
     if (R_SUCCEEDED(rc)) rc = (Result)cmd[1];
-    if (out) *out = cmd[2];
+    if (out) *out = recvBuf;
     return rc;
 }
 
@@ -146,9 +158,61 @@ static void refresh_slots(void) {
     }
 }
 
-// 全スロットのDNSを変更する。autoDns=1で自動取得に戻す
+// 書き換え前バックアップ: sdmc:/DnsBlock/backup.txt (既存があれば上書きしない)
+#define BACKUP_PATH "sdmc:/DnsBlock/backup.txt"
+static bool backup_exists(void) {
+    FILE *f = fopen(BACKUP_PATH, "r");
+    if (f) { fclose(f); return true; }
+    return false;
+}
+static void save_backup(void) {
+    if (backup_exists()) return;
+    mkdir("sdmc:/DnsBlock", 0777);
+    FILE *f = fopen(BACKUP_PATH, "w");
+    if (!f) return;
+    for (int i = 0; i < 3; i++) {
+        if (!slots[i].valid) continue;
+        fprintf(f, "%d %lu %u.%u.%u.%u %u.%u.%u.%u\n", i,
+                (unsigned long)slots[i].autoDns,
+                slots[i].primary[0], slots[i].primary[1],
+                slots[i].primary[2], slots[i].primary[3],
+                slots[i].secondary[0], slots[i].secondary[1],
+                slots[i].secondary[2], slots[i].secondary[3]);
+    }
+    fclose(f);
+}
+// バックアップから復元。読めたらtrue
+static bool load_backup(SlotInfo out[3]) {
+    FILE *f = fopen(BACKUP_PATH, "r");
+    if (!f) return false;
+    memset(out, 0, sizeof(SlotInfo) * 3);
+    int idx; unsigned long autoDns;
+    unsigned p[4], s[4];
+    bool any = false;
+    while (fscanf(f, "%d %lu %u.%u.%u.%u %u.%u.%u.%u",
+                  &idx, &autoDns, &p[0], &p[1], &p[2], &p[3],
+                  &s[0], &s[1], &s[2], &s[3]) == 10) {
+        if (idx < 0 || idx > 2) continue;
+        out[idx].valid = true;
+        out[idx].autoDns = (u32)autoDns;
+        for (int k = 0; k < 4; k++) {
+            out[idx].primary[k] = (u8)p[k];
+            out[idx].secondary[k] = (u8)s[k];
+        }
+        any = true;
+    }
+    fclose(f);
+    return any;
+}
+
+// 全スロットのDNSを変更する。toAuto=trueでバックアップ(無ければ自動取得)に戻す
 static void apply_dns(bool toAuto) {
     if (!aciOk) { set_status(true, "ac:iに接続できませんでした"); return; }
+    refresh_slots();
+    SlotInfo restore[3];
+    bool haveBackup = false;
+    if (!toAuto) save_backup();
+    else haveBackup = load_backup(restore);
     int done = 0, failed = 0;
     Result lastRc = 0;
     for (int i = 0; i < 3; i++) {
@@ -158,6 +222,12 @@ static void apply_dns(bool toAuto) {
             rc = aci_cmd_u32(ACI_SET_AUTODNS, 0, NULL);
             if (R_SUCCEEDED(rc)) rc = aci_set_ip(ACI_SET_PRIMARY, DNS_PRIMARY);
             if (R_SUCCEEDED(rc)) rc = aci_set_ip(ACI_SET_SECOND, DNS_SECONDARY);
+        } else if (R_SUCCEEDED(rc) && toAuto && haveBackup && restore[i].valid) {
+            rc = aci_cmd_u32(ACI_SET_AUTODNS, restore[i].autoDns ? 1 : 0, NULL);
+            if (R_SUCCEEDED(rc) && !restore[i].autoDns) {
+                rc = aci_set_ip(ACI_SET_PRIMARY, restore[i].primary);
+                if (R_SUCCEEDED(rc)) rc = aci_set_ip(ACI_SET_SECOND, restore[i].secondary);
+            }
         } else if (R_SUCCEEDED(rc) && toAuto) {
             rc = aci_cmd_u32(ACI_SET_AUTODNS, 1, NULL);
         }
@@ -171,7 +241,7 @@ static void apply_dns(bool toAuto) {
     }
     refresh_slots();
     if (failed == 0 && done > 0)
-        set_status(false, toAuto ? "DNSを自動取得に戻しました。再起動してください"
+        set_status(false, toAuto ? "元のDNSに戻しました。再起動してください"
                                  : "90DNSに変更しました。再起動してください");
     else if (done == 0)
         set_status(true, "変更できませんでした (0x%08lX)", (unsigned long)lastRc);
