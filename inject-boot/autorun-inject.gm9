@@ -1,0 +1,313 @@
+# Luma+ 一括注入 v1.6.0 autorun (GodMode9 scriptrunner)
+set SUCCESSMSG "完了しました。再起動します。"
+set OK1 "NG"
+set OK2 "NG"
+set OK3 "NG"
+set OK4 "NG"
+echo "================================\n  Luma+ 一括注入 v1.6.0\n================================\n4アプリ全部を注入します。
+チートストア→ダウンロードプレイ
+日本語FBI→思い出記録帳
+Luma Switcher→eShop
+機能無効化→3DSサウンド
+バックアップは gm9/inject/backup/ に保存します。"
+@step1
+if not find 0:/gm9/inject/CheatStore-DLPlay.app NULL
+echo "エラー: 注入元 CheatStore-DLPlay.app がありません。中止しました。"
+goto next1
+end
+set DLDIR 1:/title/00040010/00020100/content
+find $[DLDIR]/*.tmd TMDPATH
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[DLDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[DLDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "ダウンロードプレイ v1.6.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto next1
+end
+allow -a $[DLDIR]
+for $[DLDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+mkdir -o -s 0:/gm9/inject/backup
+if not find 0:/gm9/inject/backup/DLPlay-orig.app NULL
+cp -n $[APPPATH] 0:/gm9/inject/backup/DLPlay-orig.app
+cp -n $[TMDPATH] 0:/gm9/inject/backup/DLPlay-orig.tmd
+end
+cp -w -n 0:/gm9/inject/CheatStore-DLPlay.app 0:/gm9/inject/work.app
+encrypt 0:/gm9/inject/work.app
+shaget 0:/gm9/inject/work.app WORKSHA
+shaget 0:/gm9/inject/work.app 0:/gm9/inject/work.sha
+allow -a $[DLDIR]
+cp -w -n 0:/gm9/inject/work.app $[APPPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[WORKSHA] $[DSTSHA]
+echo "エラー: チートストアの書き込み確認に失敗しました。"
+goto next1
+end
+echo "チートストアの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
+set OK1 "OK"
+fset $[TMDPATH]@B0C:8 00000000000A2C00
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
+shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
+fset $[TMDPATH]@1DC:2 F000
+fixcmac -o -s $[TMDPATH]
+rm -o -s 0:/gm9/inject/work.app
+rm -o -s 0:/gm9/inject/work.sha
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto next1
+@next1
+@step2
+set ALDIR 1:/title/00040010/00020200/content
+if not find $[ALDIR]/*.tmd TMDPATH
+echo "エラー: 思い出記録帳（0004001000020200）が見つかりません。注入を中止しました。"
+goto next2
+end
+set ALSRC 0:/gm9/inject/FBI-JP-ActivityLog.app
+if not find $[ALSRC] NULL
+echo "エラー: 注入元 $[ALSRC] がありません。FTPで上書きしてください。中止しました。"
+goto next2
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[ALDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[ALDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "思い出記録帳 v1.6.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto next2
+end
+shaget $[APPPATH] BEFORESHA
+echo "注入前のハッシュ: $[BEFORESHA]"
+shaget $[ALSRC] SRCSHA
+echo "注入元(平文)のハッシュ: $[SRCSHA]"
+mkdir -o -s 0:/gm9/inject/backup
+if not find 0:/gm9/inject/backup/ActivityLog-orig.app NULL
+cp -n $[APPPATH] 0:/gm9/inject/backup/ActivityLog-orig.app
+echo "元の思い出記録帳（.app）をバックアップしました。"
+else
+echo "既存のバックアップ（.app）は上書きしません。"
+end
+if not find 0:/gm9/inject/backup/ActivityLog-orig.tmd NULL
+cp -n $[TMDPATH] 0:/gm9/inject/backup/ActivityLog-orig.tmd
+echo "元の思い出記録帳（.tmd）をバックアップしました。"
+else
+echo "既存のバックアップ（.tmd）は上書きしません。"
+end
+shaget 0:/gm9/inject/backup/ActivityLog-orig.app BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[ALDIR]
+for $[ALDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+cp -w -n $[ALSRC] 0:/gm9/inject/work.app
+encrypt 0:/gm9/inject/work.app
+shaget 0:/gm9/inject/work.app WORKSHA
+shaget 0:/gm9/inject/work.app 0:/gm9/inject/work.sha
+allow -a $[ALDIR]
+cp -w -n 0:/gm9/inject/work.app $[APPPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[WORKSHA] $[DSTSHA]
+echo "エラー: FBIの書き込み確認に失敗しました。"
+goto next2
+end
+echo "FBIの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
+set OK2 "OK"
+fset $[TMDPATH]@B0C:8 00000000000FB000
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
+shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
+fset $[TMDPATH]@1DC:2 F000
+fixcmac -o -s $[TMDPATH]
+fget $[TMDPATH]@1DC:2 TMDVER
+echo "TMD更新完了。バージョン(hex): $[TMDVER] サイズ: 129000"
+rm -o -s 0:/gm9/inject/work.app
+rm -o -s 0:/gm9/inject/work.sha
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto next2
+@next2
+@step3
+set ESDIR 1:/title/00040010/00020900/content
+if not find $[ESDIR]/*.tmd TMDPATH
+echo "エラー: eShop（0004001000020900）が見つかりません。注入を中止しました。"
+goto next3
+end
+set ESSRC 0:/gm9/inject/LumaSwitcher-eShop.app
+if not find $[ESSRC] NULL
+echo "エラー: 注入元 $[ESSRC] がありません。FTPで上書きしてください。中止しました。"
+goto next3
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[ESDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[ESDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "eShop v1.6.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto next3
+end
+shaget $[APPPATH] BEFORESHA
+echo "注入前のハッシュ: $[BEFORESHA]"
+shaget $[ESSRC] SRCSHA
+echo "注入元(平文)のハッシュ: $[SRCSHA]"
+mkdir -o -s 0:/gm9/inject/backup
+if not find 0:/gm9/inject/backup/eShop-orig.app NULL
+cp -n $[APPPATH] 0:/gm9/inject/backup/eShop-orig.app
+echo "元のeShop（.app）をバックアップしました。"
+else
+echo "既存のバックアップ（.app）は上書きしません。"
+end
+if not find 0:/gm9/inject/backup/eShop-orig.tmd NULL
+cp -n $[TMDPATH] 0:/gm9/inject/backup/eShop-orig.tmd
+echo "元のeShop（.tmd）をバックアップしました。"
+else
+echo "既存のバックアップ（.tmd）は上書きしません。"
+end
+shaget 0:/gm9/inject/backup/eShop-orig.app BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[ESDIR]
+for $[ESDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+cp -w -n $[ESSRC] 0:/gm9/inject/work.app
+encrypt 0:/gm9/inject/work.app
+shaget 0:/gm9/inject/work.app WORKSHA
+shaget 0:/gm9/inject/work.app 0:/gm9/inject/work.sha
+allow -a $[ESDIR]
+cp -w -n 0:/gm9/inject/work.app $[APPPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[WORKSHA] $[DSTSHA]
+echo "エラー: Luma Switcherの書き込み確認に失敗しました。"
+goto next3
+end
+echo "Luma Switcherの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
+set OK3 "OK"
+fset $[TMDPATH]@B0C:8 00000000000A3200
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
+shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
+fset $[TMDPATH]@1DC:2 F000
+fixcmac -o -s $[TMDPATH]
+rm -o -s 0:/gm9/inject/work.app
+rm -o -s 0:/gm9/inject/work.sha
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto next3
+@next3
+@step4
+set SNDDIR 1:/title/00040010/00020500/content
+if not find $[SNDDIR]/*.tmd TMDPATH
+echo "エラー: ニンテンドー3DSサウンド（0004001000020500）が見つかりません。注入を中止しました。"
+goto next4
+end
+set SNDSRC 0:/gm9/inject/FeatureDisable-Sound.app
+if not find $[SNDSRC] NULL
+echo "エラー: 注入元 $[SNDSRC] がありません。FTPで上書きしてください。中止しました。"
+goto next4
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[SNDDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[SNDDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "3DSサウンド v1.6.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto next4
+end
+shaget $[APPPATH] BEFORESHA
+echo "注入前のハッシュ: $[BEFORESHA]"
+shaget $[SNDSRC] SRCSHA
+echo "注入元(平文)のハッシュ: $[SRCSHA]"
+mkdir -o -s 0:/gm9/inject/backup
+if not find 0:/gm9/inject/backup/Sound-orig.app NULL
+cp -n $[APPPATH] 0:/gm9/inject/backup/Sound-orig.app
+echo "元の3DSサウンド（.app）をバックアップしました。"
+else
+echo "既存のバックアップ（.app）は上書きしません。"
+end
+if not find 0:/gm9/inject/backup/Sound-orig.tmd NULL
+cp -n $[TMDPATH] 0:/gm9/inject/backup/Sound-orig.tmd
+echo "元の3DSサウンド（.tmd）をバックアップしました。"
+else
+echo "既存のバックアップ（.tmd）は上書きしません。"
+end
+shaget 0:/gm9/inject/backup/Sound-orig.app BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[SNDDIR]
+for $[SNDDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+cp -w -n $[SNDSRC] 0:/gm9/inject/work.app
+encrypt 0:/gm9/inject/work.app
+shaget 0:/gm9/inject/work.app WORKSHA
+shaget 0:/gm9/inject/work.app 0:/gm9/inject/work.sha
+allow -a $[SNDDIR]
+cp -w -n 0:/gm9/inject/work.app $[APPPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[WORKSHA] $[DSTSHA]
+echo "エラー: 機能無効化の書き込み確認に失敗しました。"
+goto next4
+end
+echo "機能無効化の書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
+set OK4 "OK"
+fset $[TMDPATH]@B0C:8 00000000000A3000
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
+shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
+fset $[TMDPATH]@1DC:2 F000
+fixcmac -o -s $[TMDPATH]
+rm -o -s 0:/gm9/inject/work.app
+rm -o -s 0:/gm9/inject/work.sha
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto next4
+@next4
+if find 0:/gm9/inject/bootmode.txt NULL
+echo "boot.firmをLuma+に戻します。"
+cp -w -n 0:/gm9/inject/LumaPlus-boot.firm 0:/boot.firm
+shaget 0:/gm9/inject/LumaPlus-boot.firm BOOTSHA1
+shaget 0:/boot.firm BOOTSHA2
+if chk $[BOOTSHA1] $[BOOTSHA2]
+echo "boot.firmの復帰を確認しました。\nハッシュ: $[BOOTSHA2]"
+else
+echo "エラー: boot.firmの復帰確認に失敗しました。\nSDルートのboot.firmを手動でLuma+に戻してください。"
+end
+rm -o -s 0:/gm9/inject/bootmode.txt
+end
+ask "================================\n  Luma+ 一括注入 v1.6.0 おわり\n================================\nチートストア: $[OK1] / 日本語FBI: $[OK2] / Luma Switcher: $[OK3] / 機能無効化: $[OK4]\nNGがある場合は上の表示を確認してください。\nAで再起動します(自動でも再起動します)。"
