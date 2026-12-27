@@ -1,0 +1,14 @@
+name: tmp-upload-inject150
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create cheatstore-v1.5.0 tmp-inject150/InjectPack-1.5.0.zip inject-pack/pack/gm9/scripts/LumaPlus-Restore.gm9 --title "注入パック v1.5.0" --notes "注入側を薄いランチャー化。実体はSD版CIAで、起動時に改造ストアを確認して未導入・旧版なら自動でCIAを入れて起動。以後の更新はCIAを入れるだけで注入やり直し不要。L+十字キー↑を押しながら起動で更新確認・強制更新。チートストア→ダウンロードプレイ、日本語FBI→思い出記録帳、Luma Switcher→eShop、機能無効化→3DSサウンド。実機未確認。" || gh release upload cheatstore-v1.5.0 tmp-inject150/InjectPack-1.5.0.zip inject-pack/pack/gm9/scripts/LumaPlus-Restore.gm9 --clobber
