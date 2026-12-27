@@ -54,28 +54,11 @@ bool isTitleLaunchPrevented(u64 titleId)
 // so turning the option off and rebooting fully restores them.
 bool isEShopLaunchPrevented(u64 titleId)
 {
-    static const u64 eshopTitleIds[] = {
-        0x0004001000020900ULL, // tiger JPN
-        0x0004001000021900ULL, // tiger USA
-        0x0004001000022900ULL, // tiger EUR
-        0x0004001000027900ULL, // tiger KOR
-        0x0004001000028900ULL, // tiger TWN
-        0x000400300000C602ULL, // mint JPN
-        0x000400300000CE02ULL, // mint USA
-        0x000400300000D602ULL, // mint EUR
-        0x000400300000E302ULL, // mint KOR
-        0x000400300000E902ULL, // mint TWN
-    };
-
-    if (!CONFIG(DISABLEESHOP))
-        return false;
-
-    // Drop N3DS bits and the variation LSB (e.g. SAFE_MODE variants), same
-    // normalisation as the ErrDisp check above.
-    u64 normalized = titleId & ~(N3DS_TID_MASK | 1ULL);
-    for (size_t i = 0; i < sizeof(eshopTitleIds) / sizeof(eshopTitleIds[0]); i++)
-        if (normalized == eshopTitleIds[i])
-            return true;
+    // Luma+ 1.5.3: eShop disabling was removed (the eShop title is
+    // now used as the Luma Switcher injection target). The old
+    // disable_eshop ini key / bit10 is kept for compatibility but
+    // ignored, and the icon sync below restores icon visibility.
+    (void)titleId;
     return false;
 }
 
@@ -91,11 +74,14 @@ bool isEShopLaunchPrevented(u64 titleId)
 // work. Turning it off and rebooting fully restores nim.
 bool isUpdateNotifyLaunchPrevented(u64 titleId)
 {
-    if (!CONFIG(BLOCKUPDATENOTIFY))
-        return false;
-
-    u64 normalized = titleId & ~(N3DS_TID_MASK | 1ULL);
-    return normalized == 0x0004013000002C02ULL; // nim
+    // Luma+ 1.5.3: nim must be allowed to start. Blocking it made
+    // NS/HOME wait for the nim service at boot (~10s black screen,
+    // confirmed on device by toggling this option). The option now
+    // only drives pending-title deletion in Rosalina (see
+    // update_delete.c), which removes the update notice without
+    // stalling the boot. eShop downloads work again too.
+    (void)titleId;
+    return false;
 }
 
 // Luma+: HOME Menu icon hiding (eShop / Health & Safety).
@@ -193,7 +179,7 @@ void syncHomeIconVisibility(u64 menuTitleId)
     // Luma+ boot speed: icon visibility only depends on two config bits;
     // syncing once per boot is enough (HOME relaunches must not rescan SD).
     static int lastSyncedState = -1;
-    int syncState = (CONFIG(DISABLEESHOP) ? 1 : 0) | (CONFIG(HIDEHEALTHANDSAFETY) ? 2 : 0);
+    int syncState = (CONFIG(HIDEHEALTHANDSAFETY) ? 2 : 0); // eShop icon always restored (1.5.3)
     if (syncState == lastSyncedState)
         return;
     lastSyncedState = syncState;
@@ -215,7 +201,7 @@ void syncHomeIconVisibility(u64 menuTitleId)
         0x0004001000028300ULL, // TWN
     };
     const IconVisibilityGroup groups[] = {
-        { eshopIconTitleIds, sizeof(eshopIconTitleIds) / sizeof(eshopIconTitleIds[0]), CONFIG(DISABLEESHOP) },
+        { eshopIconTitleIds, sizeof(eshopIconTitleIds) / sizeof(eshopIconTitleIds[0]), false }, // never hide eShop (Switcher injection target)
         { healthAndSafetyTitleIds, sizeof(healthAndSafetyTitleIds) / sizeof(healthAndSafetyTitleIds[0]), CONFIG(HIDEHEALTHANDSAFETY) },
     };
 
