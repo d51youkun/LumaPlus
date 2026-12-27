@@ -85,7 +85,7 @@ static const char *singleOptionIniNamesMisc[] = {
 
 // Luma+: whether the two update-blocking keys were present in the ini.
 // Absent (old config) means default ON, see parseIniBuffer().
-static bool seenAutoDeleteUpdateKey, seenBlockUpdateNotifyKey, seenCaptureKey;
+static bool seenCaptureKey; // removed keys (disable_eshop etc.) still parse, values ignored
 
 static const char *keyNames[] = {
     "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y",
@@ -574,8 +574,6 @@ static int configIniHandler(void* user, const char* section, const char* name, c
                 bool opt;
                 CHECK_PARSE_OPTION(parseBoolOption(&opt, value));
                 cfg->config |= (u32)opt << (i + (u32)PATCHUNITINFO);
-                if (i + (u32)PATCHUNITINFO == (u32)AUTODELETEUPDATE) seenAutoDeleteUpdateKey = true;
-                if (i + (u32)PATCHUNITINFO == (u32)BLOCKUPDATENOTIFY) seenBlockUpdateNotifyKey = true;
                 if (i + (u32)PATCHUNITINFO == (u32)ENABLECAPTURE) seenCaptureKey = true;
                 return 1;
             }
@@ -670,8 +668,7 @@ static size_t saveLumaIniConfigToStr(char *out)
 
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
-        (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY),
-        (int)CONFIG(AUTODELETEUPDATE), (int)CONFIG(BLOCKUPDATENOTIFY),
+        (int)CONFIG(HIDEHEALTHANDSAFETY),
         (int)CONFIG(ENABLECAPTURE), (int)CONFIG(ENABLESCREENFILTER)
     );
 
@@ -687,7 +684,7 @@ static bool parseIniBuffer(void)
     // ini handler ORs bits into configData, so start from a clean slate
     // for every attempt (main file, legacy file, backups).
     memset(&configData, 0, sizeof(CfgData));
-    seenAutoDeleteUpdateKey = seenBlockUpdateNotifyKey = seenCaptureKey = false;
+    seenCaptureKey = false;
     hasIniParseError = false;
     iniParseErrorLine = 0;
     bool ok = ini_parse_string(tmpIniBuffer, &configIniHandler, &configData) >= 0 && !hasIniParseError &&
@@ -697,8 +694,6 @@ static bool parseIniBuffer(void)
         // Luma+ 1.3.0: update blocking defaults to ON when the keys are
         // absent (config written by an older version). An explicit 0 in
         // the ini is respected.
-        if (!seenAutoDeleteUpdateKey) configData.config |= 1u << AUTODELETEUPDATE;
-        if (!seenBlockUpdateNotifyKey) configData.config |= 1u << BLOCKUPDATENOTIFY;
         if (!seenCaptureKey) configData.config |= 1u << ENABLECAPTURE;
         // Luma+ 1.5.2: ini written by an older version has no screen
         // filter keys, leaving gamma/contrast at 0. Gamma 0 makes the
@@ -900,7 +895,7 @@ bool readConfig(void)
         configData.formatVersionMajor = CONFIG_VERSIONMAJOR;
         configData.formatVersionMinor = CONFIG_VERSIONMINOR;
         configData.config |= 1u << PATCHVERSTRING;
-        configData.config |= (1u << AUTODELETEUPDATE) | (1u << BLOCKUPDATENOTIFY) | (1u << ENABLECAPTURE) | (1u << PATCHGAMES); // Luma+: default ON (game patching is fail-safe)
+        configData.config |= (1u << ENABLECAPTURE) | (1u << PATCHGAMES); // Luma+: default ON (game patching is fail-safe)
         configData.multiConfig |= 3u << (2 * NEWCPU); // Luma+: New 3DS clock+L2 default ON
         configData.pluginLoaderFlags |= 1u; // Luma+: plugin loader default ON (CTGP-7)
         configData.splashDurationMsec = 0; // Luma+: fast boot, no splash wait
@@ -984,8 +979,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) 本体設定にNAND名を表示",
                                                "( ) GBA起動画面を表示",
                                                "( ) 「安全に使用するために」を非表示",
-                                               "( ) 本体更新の待機データを自動で消す",
-                                               "( ) ソフト更新のおしらせを受け取らない",
                                                "( ) 画面録画を有効化",
                                                "( ) 画面フィルターを有効化",
 
@@ -1078,23 +1071,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "戻して再起動すると元に\n"
                                                  "戻ります。",
 
-                                                 "ダウンロード済みの本体更新\n"
-                                                 "待機データを、起動後と定期\n"
-                                                 "的に自動で消します。\n\n"
-                                                 "更新をすすめる表示が出なく\n"
-                                                 "なります。ゲーム本体や\n"
-                                                 "セーブは消しません。",
-
-                                                 "本体更新の待機データを\n"
-                                                 "こまめに消して、ソフト\n"
-                                                 "更新のおしらせが出ない\n"
-                                                 "ようにします。\n"
-                                                 "\n"
-                                                 "nim自体は止めません\n"
-                                                 "(止めると起動が固まる\n"
-                                                 "ため)。eショップの\n"
-                                                 "ダウンロードも使えます。",
-
                                                  "L+十字キー下+STARTで画面\n"
                                                  "録画の開始/停止ができます。\n\n"
                                                  "動画はSDカード直下のvideo\n"
@@ -1160,8 +1136,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true, .bit = PATCHVERSTRING },
         { .visible = true, .bit = SHOWGBABOOT },
         { .visible = true, .bit = HIDEHEALTHANDSAFETY },
-        { .visible = true, .bit = AUTODELETEUPDATE },
-        { .visible = true, .bit = BLOCKUPDATENOTIFY },
         { .visible = true, .bit = ENABLECAPTURE },
         { .visible = true, .bit = ENABLESCREENFILTER },
         { .visible = true, .bit = -1 },
