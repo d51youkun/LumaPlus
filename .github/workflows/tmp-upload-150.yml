@@ -1,0 +1,13 @@
+name: tmp-upload-150
+on: workflow_dispatch
+permissions: {contents: write}
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh release upload v1.5.0 tmp/LumaPlus-1.5.0.zip tmp/boot.firm --clobber
+          gh release upload 3dsx2cia-v1.1.0 tmp/3dsx2CIA.cia --clobber
+          gh release upload cheatstore-v1.1.0 tmp/InjectPack-1.1.0.zip --clobber
