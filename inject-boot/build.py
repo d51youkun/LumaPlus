@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.8.0)。
+"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.8.1)。
 
 GodMode9 (GPL-3.0) の SCRIPT_RUNNER モードを使い、autorun.gm9 を
 VRAM に埋め込んだ .firm を作る。起動するだけで5アプリ全部を
@@ -24,7 +24,7 @@ PACK = CFW / "inject-pack" / "pack"
 SCR = PACK / "gm9" / "scripts"
 INJ = PACK / "gm9" / "inject"
 GM9SRC = CFW / "godmode9-ja" / "src"
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 
 INJECT_SECTIONS = [
     # (label, 表示名, .appファイル)
@@ -56,6 +56,11 @@ rm -o -s 0:/gm9/inject/bootmode.txt
 end
 """
 
+CLEANUP_OLD = """rm -o -s 0:/luma/payloads/InjectAll.firm
+rm -o -s 0:/luma/payloads/RestoreAll.firm
+rm -o -s 1:/rw/luma/payloads/InjectAll.firm
+rm -o -s 1:/rw/luma/payloads/RestoreAll.firm
+"""
 
 def extract_section(text: str, label: str) -> str:
     m = re.search(rf"^@{re.escape(label)}\n(.*?)(?=^@|\Z)", text, re.M | re.S)
@@ -136,6 +141,7 @@ def make_autorun(kind: str) -> str:
         out.append(transform(body, i, app_file, ok_marker))
         out.append(f"@next{i}")
     names = " / ".join(f"{name}: $[OK{i}]" for i, (_, name, _) in enumerate(sections, 1))
+    out.append(CLEANUP_OLD.rstrip())
     out.append(BOOTMODE_RESTORE.rstrip())
     out.append(
         f'ask "================================\\n  {title} v{VERSION} おわり\\n'

@@ -1,0 +1,377 @@
+# Luma+ Restore Script v1.8.1
+# Restore Activity Log (0004001000020200) / Download Play from backup
+# Health & Safety restore removed in v1.3.1 (injection target abandoned).
+# Existing H&S backup files on SD are left untouched.
+# Target .app is resolved from TMD content ID (offset B04), never a fixed name.
+set SUCCESSMSG "完了しました。再起動してください。"
+echo "================================\n  Luma+ 復元スクリプト v1.8.1\n================================\n思い出記録帳・eShop・3DSサウンドを元に戻します。\nこの v1.8.1 表示が出ない場合は\n古いスクリプトです。FTPで\ngm9/scripts と gm9/inject の\nファイルを上書きしてください。"
+labelsel "Luma+ 復元スクリプト v1.8.1" "menu_*"
+
+@menu_Restore_Activity_Log
+set ALDIR 1:/title/00040010/00020200/content
+if not find $[ALDIR]/*.tmd TMDPATH
+echo "エラー: 思い出記録帳（0004001000020200）が見つかりません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/ActivityLog-orig.app NULL
+echo "エラー: バックアップ ActivityLog-orig.app がありません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/ActivityLog-orig.tmd NULL
+echo "エラー: バックアップ ActivityLog-orig.tmd がありません。復元を中止しました。"
+goto done
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[ALDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[ALDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "思い出記録帳 v1.8.1\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+ask "上の復元先へバックアップから元の思い出記録帳を戻しますか？"
+find 0:/gm9/inject/backup/ActivityLog-orig.app BAKAPP
+find 0:/gm9/inject/backup/ActivityLog-orig.tmd BAKTMD
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[ALDIR]
+for $[ALDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+allow -a $[ALDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: 復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "思い出記録帳の復元を確認しました。\n復元先: $[APPPATH]\n復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+@menu_Restore_DownloadPlay
+set DLDIR 1:/title/00040010/00020100/content
+find $[DLDIR]/*.tmd TMDPATH
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[DLDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[DLDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "ダウンロードプレイ v1.8.1\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+allow -a $[DLDIR]
+for $[DLDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+ask "上の復元先へバックアップから戻しますか？"
+find 0:/gm9/inject/backup/DLPlay-orig.app BAKAPP
+find 0:/gm9/inject/backup/DLPlay-orig.tmd BAKTMD
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[DLDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: 復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "ダウンロードプレイの復元を確認しました。\n復元先: $[APPPATH]\n復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+
+@menu_Restore_Both
+set DLDIR 1:/title/00040010/00020100/content
+find $[DLDIR]/*.tmd TMDPATH
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[DLDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[DLDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "ダウンロードプレイ v1.8.1\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+allow -a $[DLDIR]
+for $[DLDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+ask "上の復元先へバックアップから戻しますか？"
+find 0:/gm9/inject/backup/DLPlay-orig.app BAKAPP
+find 0:/gm9/inject/backup/DLPlay-orig.tmd BAKTMD
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[DLDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: 復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "ダウンロードプレイの復元を確認しました。\n復元先: $[APPPATH]\n復元後のハッシュ: $[DSTSHA]"
+set ALDIR 1:/title/00040010/00020200/content
+if not find $[ALDIR]/*.tmd TMDPATH
+echo "エラー: 思い出記録帳（0004001000020200）が見つかりません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/ActivityLog-orig.app NULL
+echo "エラー: バックアップ ActivityLog-orig.app がありません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/ActivityLog-orig.tmd NULL
+echo "エラー: バックアップ ActivityLog-orig.tmd がありません。復元を中止しました。"
+goto done
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[ALDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[ALDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "思い出記録帳 v1.8.1\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+ask "上の復元先へバックアップから元の思い出記録帳を戻しますか？"
+find 0:/gm9/inject/backup/ActivityLog-orig.app BAKAPP
+find 0:/gm9/inject/backup/ActivityLog-orig.tmd BAKTMD
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[ALDIR]
+for $[ALDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+allow -a $[ALDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: 復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "思い出記録帳の復元を確認しました。\n復元先: $[APPPATH]\n復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+@menu_Restore_eShop
+set ESDIR 1:/title/00040010/00020900/content
+if not find $[ESDIR]/*.tmd TMDPATH
+echo "エラー: eShop（0004001000020900）が見つかりません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/eShop-orig.app NULL
+echo "エラー: バックアップ eShop-orig.app がありません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/eShop-orig.tmd NULL
+echo "エラー: バックアップ eShop-orig.tmd がありません。復元を中止しました。"
+goto done
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[ESDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[ESDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "eShop v1.8.1\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+ask "上の復元先へバックアップから元のeShopを戻しますか？"
+find 0:/gm9/inject/backup/eShop-orig.app BAKAPP
+find 0:/gm9/inject/backup/eShop-orig.tmd BAKTMD
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[ESDIR]
+for $[ESDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+allow -a $[ESDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: eShop復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "eShopの復元を確認しました。\n復元先: $[APPPATH]\n復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+
+@menu_Restore_Sound
+set SNDDIR 1:/title/00040010/00020500/content
+if not find $[SNDDIR]/*.tmd TMDPATH
+echo "エラー: ニンテンドー3DSサウンド（0004001000020500）が見つかりません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/Sound-orig.app NULL
+echo "エラー: バックアップ Sound-orig.app がありません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/Sound-orig.tmd NULL
+echo "エラー: バックアップ Sound-orig.tmd がありません。復元を中止しました。"
+goto done
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[SNDDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[SNDDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "3DSサウンド v1.8.1\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+ask "上の復元先へバックアップから元の3DSサウンドを戻しますか？"
+find 0:/gm9/inject/backup/Sound-orig.app BAKAPP
+find 0:/gm9/inject/backup/Sound-orig.tmd BAKTMD
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[SNDDIR]
+for $[SNDDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+allow -a $[SNDDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: 3DSサウンド復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "3DSサウンドの復元を確認しました。\n復元先: $[APPPATH]\n復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+
+@menu_Restore_Browser
+set BRDIR 1:/title/00040030/20008802/content
+if not find $[BRDIR]/*.tmd TMDPATH
+echo "エラー: インターネットブラウザー（0004003020008802）が見つかりません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/Browser-orig.app NULL
+echo "エラー: バックアップ Browser-orig.app がありません。復元を中止しました。"
+goto done
+end
+if not find 0:/gm9/inject/backup/Browser-orig.tmd NULL
+echo "エラー: バックアップ Browser-orig.tmd がありません。復元を中止しました。"
+goto done
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[BRDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[BRDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "インターネットブラウザー v1.8.1\nタイトルID: 0004003020008802\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+ask "上の復元先へバックアップから元のインターネットブラウザーを戻しますか？"
+find 0:/gm9/inject/backup/Browser-orig.app BAKAPP
+find 0:/gm9/inject/backup/Browser-orig.tmd BAKTMD
+shaget $[BAKAPP] BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[BRDIR]
+for $[BRDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+allow -a $[BRDIR]
+cp -w -n $[BAKAPP] $[APPPATH]
+cp -w -n $[BAKTMD] $[TMDPATH]
+fixcmac -o -s $[TMDPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[BAKSHA] $[DSTSHA]
+echo "エラー: インターネットブラウザー復元の書き込み確認に失敗しました。"
+goto done
+end
+echo "インターネットブラウザーの復元を確認しました。\n復元先: $[APPPATH]\n復元後のハッシュ: $[DSTSHA]"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+
+@menu_Clear_Icon_Cache_Only
+ask "HOMEのアイコンキャッシュを消しますか？\nテーマ設定は初期化されます。"
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+
+@menu_Exit
+goto done
+
+
+@done
+echo "おわり。再起動してください。"

@@ -1,11 +1,11 @@
-# Luma+ 一括復元 v1.8.0 autorun (GodMode9 scriptrunner)
+# Luma+ 一括復元 v1.8.1 autorun (GodMode9 scriptrunner)
 set SUCCESSMSG "完了しました。再起動します。"
 set OK1 "NG"
 set OK2 "NG"
 set OK3 "NG"
 set OK4 "NG"
 set OK5 "NG"
-echo "================================\n  Luma+ 一括復元 v1.8.0\n================================\n5アプリ全部を元に戻します。\nダウンロードプレイ / 思い出記録帳\neShop / 3DSサウンド / ブラウザ\nバックアップ gm9/inject/backup/ から復元します。"
+echo "================================\n  Luma+ 一括復元 v1.8.1\n================================\n5アプリ全部を元に戻します。\nダウンロードプレイ / 思い出記録帳\neShop / 3DSサウンド / ブラウザ\nバックアップ gm9/inject/backup/ から復元します。"
 @step1
 if not find 0:/gm9/inject/backup/DLPlay-orig.app NULL
 echo "エラー: バックアップ DLPlay-orig.app がありません。復元を中止しました。"
@@ -25,7 +25,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.8.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.8.1\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next1
@@ -79,7 +79,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.8.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.8.1\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next2
@@ -133,7 +133,7 @@ set APPLIST "content内の.app一覧:"
 for $[ESDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "eShop v1.8.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "eShop v1.8.1\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next3
@@ -187,7 +187,7 @@ set APPLIST "content内の.app一覧:"
 for $[SNDDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "3DSサウンド v1.8.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "3DSサウンド v1.8.1\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next4
@@ -241,7 +241,7 @@ set APPLIST "content内の.app一覧:"
 for $[BRDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "インターネットブラウザー v1.8.0\nタイトルID: 0004003020008802\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
+echo "インターネットブラウザー v1.8.1\nタイトルID: 0004003020008802\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n復元先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next5
@@ -273,6 +273,10 @@ rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
 rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
 goto next5
 @next5
+rm -o -s 0:/luma/payloads/InjectAll.firm
+rm -o -s 0:/luma/payloads/RestoreAll.firm
+rm -o -s 1:/rw/luma/payloads/InjectAll.firm
+rm -o -s 1:/rw/luma/payloads/RestoreAll.firm
 if find 0:/gm9/inject/bootmode.txt NULL
 echo "boot.firmをLuma+に戻します。"
 cp -w -n 0:/gm9/inject/LumaPlus-boot.firm 0:/boot.firm
@@ -285,4 +289,4 @@ echo "エラー: boot.firmの復帰確認に失敗しました。\nSDルート�
 end
 rm -o -s 0:/gm9/inject/bootmode.txt
 end
-ask "================================\n  Luma+ 一括復元 v1.8.0 おわり\n================================\nダウンロードプレイ: $[OK1] / 思い出記録帳: $[OK2] / eShop: $[OK3] / 3DSサウンド: $[OK4] / インターネットブラウザー: $[OK5]\nNGがある場合は上の表示を確認してください。\nAで再起動します(自動でも再起動します)。"
+ask "================================\n  Luma+ 一括復元 v1.8.1 おわり\n================================\nダウンロードプレイ: $[OK1] / 思い出記録帳: $[OK2] / eShop: $[OK3] / 3DSサウンド: $[OK4] / インターネットブラウザー: $[OK5]\nNGがある場合は上の表示を確認してください。\nAで再起動します(自動でも再起動します)。"
