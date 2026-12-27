@@ -148,7 +148,7 @@ void syncHomeIconVisibility(u64 menuTitleId)
     // Luma+ boot speed: icon visibility only depends on two config bits;
     // syncing once per boot is enough (HOME relaunches must not rescan SD).
     static int lastSyncedState = -1;
-    int syncState = (CONFIG(HIDEHEALTHANDSAFETY) ? 2 : 0); // eShop icon always restored (1.5.3)
+    int syncState = 0; // eShop/H&S icons always restored; hiding removed in 1.5.6
     if (syncState == lastSyncedState)
         return;
     lastSyncedState = syncState;
@@ -171,7 +171,7 @@ void syncHomeIconVisibility(u64 menuTitleId)
     };
     const IconVisibilityGroup groups[] = {
         { eshopIconTitleIds, sizeof(eshopIconTitleIds) / sizeof(eshopIconTitleIds[0]), false }, // never hide eShop (Switcher injection target)
-        { healthAndSafetyTitleIds, sizeof(healthAndSafetyTitleIds) / sizeof(healthAndSafetyTitleIds[0]), CONFIG(HIDEHEALTHANDSAFETY) },
+        { healthAndSafetyTitleIds, sizeof(healthAndSafetyTitleIds) / sizeof(healthAndSafetyTitleIds[0]), false }, // never hide H&S (removed in 1.5.6); restores icon if previously hidden
     };
 
     // Menu launches are effectively serialised by NS, but guard the shared
