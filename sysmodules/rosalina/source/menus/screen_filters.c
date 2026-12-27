@@ -434,7 +434,9 @@ static void ScreenFiltersMenu_ApplyColorSettings(bool top)
     // Wait for VBlank as it's the only safe time to update the unlatched PDC LUT.
     // (spinwait - TODO tech debt). We use bottom VCount as there is only one possible
     // scan mode for bottom screen, ie. no 800px mode (3D or 800px 2D)
-    for (;;)
+    // Luma+ 1.5.2: bound the wait. At boot the display may not be
+    // scanning yet; spinning unbounded here froze HOME for ~10s.
+    for (u32 spin = 0; spin < 2000000; spin++)
     {
         u32 vCount = GPU_FB_BOTTOM_VCOUNT;
         u32 vBlank = GPU_FB_BOTTOM_VBLANK;
@@ -590,7 +592,9 @@ static float ScreenFiltersMenu_LoadFloatConfig(u32 id, float minVal, float maxVa
     s64 out = 0;
     svcGetSystemInfo(&out, 0x10000, id);
     float val = (float)(out / FLOAT_CONV_MULT);
-    return val >= minVal && val <= maxVal ? val : defaultVal;
+    // Luma+ 1.5.2: gamma/contrast 0 (missing ini keys in old configs)
+    // must fall back to neutral, not produce a white LUT.
+    return val > minVal && val <= maxVal ? val : defaultVal;
 }
 
 static void ScreenFiltersMenu_LoadFilterConfig(ScreenFilter *filter, u32 cctId, const u32 *gammaIds, const u32 *contrastIds, u32 invertId)
