@@ -52,37 +52,6 @@ bool isTitleLaunchPrevented(u64 titleId)
 // Luma+: eShop (tiger) + mint applet launch block, all regions except CHN
 // (CHN has no eShop). The titles stay installed; only launching is blocked,
 // so turning the option off and rebooting fully restores them.
-bool isEShopLaunchPrevented(u64 titleId)
-{
-    // Luma+ 1.5.3: eShop disabling was removed (the eShop title is
-    // now used as the Luma Switcher injection target). The old
-    // disable_eshop ini key / bit10 is kept for compatibility but
-    // ignored, and the icon sync below restores icon visibility.
-    (void)titleId;
-    return false;
-}
-
-
-// Luma+: software-update notification block. nim (0004013000002C02) is
-// the sysmodule that contacts the update/eShop servers, downloads
-// system-update pending titles and generates the "software update"
-// notice. When the option is on, nim is never started, so the console
-// does not contact those servers at all. This is separate from the
-// eShop launch block above: that one stops the eShop app/applet, this
-// one stops the background update checker. Side effects while on:
-// eShop downloads, title seed downloads and system updates do not
-// work. Turning it off and rebooting fully restores nim.
-bool isUpdateNotifyLaunchPrevented(u64 titleId)
-{
-    // Luma+ 1.5.3: nim must be allowed to start. Blocking it made
-    // NS/HOME wait for the nim service at boot (~10s black screen,
-    // confirmed on device by toggling this option). The option now
-    // only drives pending-title deletion in Rosalina (see
-    // update_delete.c), which removes the update notice without
-    // stalling the boot. eShop downloads work again too.
-    (void)titleId;
-    return false;
-}
 
 // Luma+: HOME Menu icon hiding (eShop / Health & Safety).
 //
