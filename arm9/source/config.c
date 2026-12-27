@@ -80,6 +80,7 @@ static const char *singleOptionIniNamesMisc[] = {
     "auto_delete_system_update",
     "block_update_notification",
     "enable_screen_capture",
+    "enable_screen_filter",
 };
 
 // Luma+: whether the two update-blocking keys were present in the ini.
@@ -671,7 +672,7 @@ static size_t saveLumaIniConfigToStr(char *out)
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
         (int)CONFIG(DISABLEESHOP), (int)CONFIG(HIDEHEALTHANDSAFETY),
         (int)CONFIG(AUTODELETEUPDATE), (int)CONFIG(BLOCKUPDATENOTIFY),
-        (int)CONFIG(ENABLECAPTURE)
+        (int)CONFIG(ENABLECAPTURE), (int)CONFIG(ENABLESCREENFILTER)
     );
 
     return n < 0 ? 0 : (size_t)n;
@@ -907,8 +908,8 @@ bool readConfig(void)
         configData.rosalinaMenuCombo = 1u << 9 | 1u << 7 | 1u << 2; // L+Start+Select
         configData.topScreenFilter.cct = 6500; // default temp, no-op
         for (u32 ch = 0; ch < 3; ch++) {
-            configData.topScreenFilter.gammaEnc[ch] = (u32)(1.1f * FLOAT_CONV_MULT); // Luma+: vivid default
-            configData.topScreenFilter.contrastEnc[ch] = (u32)(1.05f * FLOAT_CONV_MULT); // Luma+: vivid default
+            configData.topScreenFilter.gammaEnc[ch] = FLOAT_CONV_MULT; // Luma+ 1.5.3: neutral, filter off by default
+            configData.topScreenFilter.contrastEnc[ch] = FLOAT_CONV_MULT;
         }
         configData.bottomScreenFilter = configData.topScreenFilter;
         configData.autobootTwlTitleId = AUTOBOOT_DEFAULT_TWL_TID;
@@ -987,6 +988,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) 本体更新の待機データを自動で消す",
                                                "( ) ソフト更新のおしらせを受け取らない",
                                                "( ) 画面録画を有効化",
+                                               "( ) 画面フィルターを有効化",
 
                                                // Should always be the last 2 entries
                                                "チェインローダーを起動",
@@ -1111,6 +1113,14 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "赤マークが出ます(動画には\n"
                                                  "入りません)。音声なし。",
 
+                                                 "画面フィルター(色温度・\n"
+                                                 "ガンマ)を起動時に適用\n"
+                                                 "します。既定はオフです。\n\n"
+                                                 "オフの間はフィルター値が\n"
+                                                 "残っていても適用されず、\n"
+                                                 "起動時の固まり・白飛びを\n"
+                                                 "なくなります。",
+
                                                 // Should always be the last 2 entries
                                                 "チェインローダーの\n"
                                                 "メニューを開きます。",
@@ -1164,6 +1174,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true, .bit = AUTODELETEUPDATE },
         { .visible = true, .bit = BLOCKUPDATENOTIFY },
         { .visible = true, .bit = ENABLECAPTURE },
+        { .visible = true, .bit = ENABLESCREENFILTER },
         { .visible = true, .bit = -1 },
         { .visible = true, .bit = -1 },
     };
