@@ -47,9 +47,10 @@ enum singleOptions
     AUTODELETEUPDATE, // Luma+: bit 12
     BLOCKUPDATENOTIFY, // Luma+: bit 13
     ENABLECAPTURE, // Luma+: bit 14
+    ENABLESCREENFILTER, // Luma+: bit 15, default OFF
 };
 
-#define LUMAPLUS_VERSION "1.5.2"
+#define LUMAPLUS_VERSION "1.5.3"
 
 enum multiOptions
 {
