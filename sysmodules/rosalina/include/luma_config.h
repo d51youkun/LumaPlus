@@ -45,12 +45,12 @@ enum singleOptions
     DISABLEESHOP, // removed in 1.5.4, bit reserved for ini compat
     HIDEHEALTHANDSAFETY, // removed in 1.5.6, bit reserved for ini compat
     AUTODELETEUPDATE, // removed in 1.5.4, bit reserved
-    BLOCKUPDATENOTIFY, // removed in 1.5.4, bit reserved
+    BLOCKUPDATENOTIFY, // Luma+: bit 13, default OFF (insurance)
     ENABLECAPTURE, // Luma+: bit 14
     ENABLESCREENFILTER, // Luma+: bit 15, default OFF
 };
 
-#define LUMAPLUS_VERSION "1.5.6"
+#define LUMAPLUS_VERSION "1.5.8"
 
 enum multiOptions
 {
