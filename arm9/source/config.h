@@ -36,7 +36,7 @@
 
 #define CONFIG_FILE         "設定.ini"
 #define CONFIG_FILE_LEGACY  "config.ini"
-#define LUMAPLUS_VERSION    "1.5.3"
+#define LUMAPLUS_VERSION    "1.5.4"
 #define CONFIG_VERSIONMAJOR 3
 #define CONFIG_VERSIONMINOR 16
 
@@ -76,10 +76,10 @@ enum singleOptions
     ENABLEDSIEXTFILTER,
     DISABLEARM11EXCHANDLERS,
     ENABLESAFEFIRMROSALINA,
-    DISABLEESHOP, // Luma+: bit 10
+    DISABLEESHOP, // removed in 1.5.4, bit reserved for ini compat
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
-    AUTODELETEUPDATE, // Luma+: bit 12
-    BLOCKUPDATENOTIFY, // Luma+: bit 13
+    AUTODELETEUPDATE, // removed in 1.5.4, bit reserved
+    BLOCKUPDATENOTIFY, // removed in 1.5.4, bit reserved
     ENABLECAPTURE, // Luma+: bit 14
     ENABLESCREENFILTER, // Luma+: bit 15, default OFF
 
