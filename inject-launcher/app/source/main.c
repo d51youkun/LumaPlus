@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 
 #include "launcher_config.h"
+#include "embedded_cia.h"
 #ifndef LAUNCHER_NAME
 #define LAUNCHER_NAME "注入アプリ"
 #endif
@@ -36,7 +37,7 @@
 #endif
 
 #define INDEX_URL "https://app-store.by-youhei.workers.dev/index.json"
-#define USER_AGENT "InjectLauncher/1.2.0 (Nintendo 3DS; Luma+)"
+#define USER_AGENT "InjectLauncher/1.3.0 (Nintendo 3DS; Luma+)"
 
 static C3D_RenderTarget *top;
 static C2D_Font font;
@@ -264,6 +265,30 @@ static bool install_cia(const char *path) {
     return R_SUCCEEDED(AM_FinishCiaInstall(handle));
 }
 
+static bool install_embedded(void) {
+    // 埋め込みCIAをSDへ書き出してから導入する
+    mkdir("sdmc:/cia", 0777);
+    char dst[256];
+    snprintf(dst, sizeof(dst), "sdmc:/cia/%s", CIA_FILE);
+    FILE *fp = fopen(dst, "wb");
+    if (!fp) return false;
+    progress = 0.0f;
+    size_t done = 0;
+    bool ok = true;
+    while (done < embedded_cia_len) {
+        size_t want = embedded_cia_len - done > 256 * 1024
+                          ? 256 * 1024 : embedded_cia_len - done;
+        if (fwrite(embedded_cia + done, 1, want, fp) != want) { ok = false; break; }
+        done += want;
+        progress = (float)done / (float)embedded_cia_len;
+        draw();
+    }
+    fclose(fp);
+    progress = -1.0f;
+    if (!ok) return false;
+    return install_cia(dst);
+}
+
 static int installed_version(void) {
     AM_TitleInfo info;
     u64 tid = TARGET_TID;
@@ -323,7 +348,20 @@ int main(void) {
     int instVer = amOk ? installed_version() : -1;
     bool updateFailed = false;
 
-    if (netOk && amOk) {
+    // SD版CIAはランチャー内に埋め込み済み。未導入ならネット取得なしで
+    // そのまま導入する(洋平指示: cia埋め込みにして)。
+    if (amOk && instVer < 0) {
+        say("埋め込みCIAから導入します...");
+        if (install_embedded()) {
+            instVer = installed_version();
+            say("導入しました。");
+        } else {
+            say("埋め込みCIAの導入に失敗しました。");
+            updateFailed = true;
+        }
+    }
+
+    if (netOk && amOk && (forceUpdate || instVer < 0)) {
         char url[1024], sha[80], verStr[32] = "?";
         int ciaVer = -1;
         say("最新版を確認しています...");
@@ -379,6 +417,13 @@ int main(void) {
                 updateFailed = false;
             } else {
                 say("SD内CIAの導入に失敗しました。");
+            }
+        } else if (forceUpdate) {
+            say("埋め込みCIAから再導入します...");
+            if (install_embedded()) {
+                instVer = installed_version();
+                say("埋め込みCIAから導入しました。");
+                updateFailed = false;
             }
         }
     }

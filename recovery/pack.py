@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""復旧パック v1.4.0: Luma+ 1.5.16 + アプリ全部 + 個別注入のみ。一括注入(InjectAll)は含めない。"""
+"""復旧パック v1.5.0: Luma+ 1.5.16 + アプリ全部 + 個別注入のみ。一括注入(InjectAll)は含めない。"""
 import hashlib, re, zipfile
 from pathlib import Path
 CFW = Path(__file__).resolve().parent.parent
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
-FIX_SCRIPT = r'''# Luma+ CTRNAND boot.firm fix v1.4.0
+FIX_SCRIPT = r'''# Luma+ CTRNAND boot.firm fix v1.5.0
 set SUCCESSMSG "完了しました。再起動してください。"
-echo "================================\n  本体boot.firmをLuma+へ v1.4.0\n================================\n本体(CTRNAND)ルートのboot.firmを\nSDルートのLuma+ boot.firmで\n置き換えます。"
+echo "================================\n  本体boot.firmをLuma+へ v1.5.0\n================================\n本体(CTRNAND)ルートのboot.firmを\nSDルートのLuma+ boot.firmで\n置き換えます。"
 if not find 0:/boot.firm NULL
 echo "エラー: SDルートにboot.firmがありません。中止しました。"
 goto done
@@ -40,7 +40,7 @@ Macの「書類/3DS復旧用」フォルダは、このZIPの中身で置き換�
 (日付が古いものは使わない)。
 **一括注入(InjectAll)は廃止・含めていません。注入は1つ1つ個別に。**
 **実機未確認**
-v1.4.0: 注入ランチャー通信初期化修正(注入パックv1.9.0)を反映。Wi-FiがあってもSD版CIAが入らなかった問題の修正。
+v1.5.0: SD版CIA埋め込み注入ランチャー(注入パックv2.0.0)を反映。ネット取得なしで導入可。注入はciaフォルダの同名CIAを見て行う。
 
 ## 中身
 
@@ -77,7 +77,7 @@ def strip_both(script: bytes) -> bytes:
     # Remove @menu_*_Both section up to next @menu_
     text = re.sub(r"@menu_\w*_Both\n.*?(?=@menu_)", "", text, flags=re.S)
     assert "Both" not in text
-    text = text.replace("v1.9.0", "v1.4.0")
+    text = text.replace("v2.0.0", "v1.5.0")
     for line in text.splitlines():
         assert line.count('"') % 2 == 0, line
     return text.encode()
@@ -105,8 +105,8 @@ def main():
     }
     for dst, src in cias.items():
         files[dst] = (CFW/src).read_bytes()
-    # 個別注入用 .app + スクリプト (InjectPack 1.9.0 から、個別のみ)
-    with zipfile.ZipFile(CFW/"inject-pack/InjectPack-1.9.0.zip") as z:
+    # 個別注入用 .app + スクリプト (InjectPack 2.0.0 から、個別のみ・CIA埋め込み)
+    with zipfile.ZipFile(CFW/"inject-pack/InjectPack-2.0.0.zip") as z:
         for n in z.namelist():
             if n.startswith("gm9/inject/") and n.endswith(".app"):
                 files[n] = z.read(n)
