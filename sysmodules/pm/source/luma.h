@@ -33,10 +33,10 @@ enum singleOptions
     ENABLEDSIEXTFILTER,
     DISABLEARM11EXCHANDLERS,
     ENABLESAFEFIRMROSALINA,
-    DISABLEESHOP, // Luma+: bit 10
+    DISABLEESHOP, // removed in 1.5.4, bit reserved for ini compat
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
-    AUTODELETEUPDATE, // Luma+: bit 12
-    BLOCKUPDATENOTIFY, // Luma+: bit 13
+    AUTODELETEUPDATE, // removed in 1.5.4, bit reserved
+    BLOCKUPDATENOTIFY, // removed in 1.5.4, bit reserved
     ENABLECAPTURE, // Luma+: bit 14
     ENABLESCREENFILTER, // Luma+: bit 15, default OFF
 };
@@ -48,8 +48,6 @@ bool hasKExt(void);
 u32 getKExtSize(void);
 u32 getStolenSystemMemRegionSize(void);
 bool isTitleLaunchPrevented(u64 titleId);
-bool isEShopLaunchPrevented(u64 titleId); // Luma+
-bool isUpdateNotifyLaunchPrevented(u64 titleId); // Luma+
 void syncHomeIconVisibility(u64 menuTitleId); // Luma+
 
 void injectLumaReservedFirmlaunchParams(void *params);
