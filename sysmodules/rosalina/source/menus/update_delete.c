@@ -312,12 +312,25 @@ void MiscellaneousMenu_DeleteUpdates(void)
 static MyThread autoDeleteThread;
 static u8 CTR_ALIGN(0x1000) autoDeleteThreadStack[0x2000];
 
-static bool autoDeleteEnabled(void)
+static u32 configBits(void)
 {
     s64 out = 0;
     if (R_FAILED(svcGetSystemInfo(&out, 0x10000, 3)))
-        return false;
-    return ((u32)out >> AUTODELETEUPDATE) & 1;
+        return 0;
+    return (u32)out;
+}
+
+static bool autoDeleteEnabled(void)
+{
+    // Luma+ 1.5.3: BLOCKUPDATENOTIFY no longer blocks nim (that froze
+    // the boot); it enables this pending-title deletion instead.
+    u32 bits = configBits();
+    return ((bits >> AUTODELETEUPDATE) & 1) || ((bits >> BLOCKUPDATENOTIFY) & 1);
+}
+
+static bool blockNotifyEnabled(void)
+{
+    return (configBits() >> BLOCKUPDATENOTIFY) & 1;
 }
 
 static void autoDeletePendingOnce(void)
@@ -353,13 +366,14 @@ static void autoDeletePendingOnce(void)
 static void autoDeleteThreadMain(void)
 {
     // Wait for the system to settle after boot before touching AM.
-    svcSleepThread(90LL * 1000 * 1000 * 1000); // Luma+ 1.5.3: keep AM work off the HOME boot path
+    svcSleepThread(45LL * 1000 * 1000 * 1000); // Luma+ 1.5.3: keep AM work off the HOME boot path
     while (true)
     {
         if (autoDeleteEnabled())
             autoDeletePendingOnce();
-        // Re-check every 5 minutes.
-        svcSleepThread(300LL * 1000 * 1000 * 1000);
+        // Re-check every minute when the notice block is on (so a
+        // freshly downloaded notice disappears quickly), else 5 min.
+        svcSleepThread((blockNotifyEnabled() ? 60LL : 300LL) * 1000 * 1000 * 1000);
     }
 }
 
