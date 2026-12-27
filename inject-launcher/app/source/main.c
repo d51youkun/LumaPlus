@@ -13,6 +13,7 @@
 #include <jansson.h>
 #include <mbedtls/sha256.h>
 
+#include <malloc.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -35,7 +36,7 @@
 #endif
 
 #define INDEX_URL "https://app-store.by-youhei.workers.dev/index.json"
-#define USER_AGENT "InjectLauncher/1.1.0 (Nintendo 3DS; Luma+)"
+#define USER_AGENT "InjectLauncher/1.2.0 (Nintendo 3DS; Luma+)"
 
 static C3D_RenderTarget *top;
 static C2D_Font font;
@@ -309,9 +310,16 @@ int main(void) {
         gspWaitForVBlank();
     }
     if (forceUpdate) say("L+↑を受け付けました。更新確認します");
-    static u32 socBuf[0x100000 / 4];
-    bool netOk = R_SUCCEEDED(socInit(socBuf, sizeof(socBuf)));
-    bool amOk = R_SUCCEEDED(amInit());
+    // socInitのバッファは0x1000整列が必須。静的配列だと整列されず
+    // socInitが失敗して、Wi-Fiがあっても取得できなかった(実機報告)。
+    u32 *socBuf = memalign(0x1000, 0x100000);
+    Result socRes = socBuf ? socInit(socBuf, 0x100000) : -1;
+    bool netOk = R_SUCCEEDED(socRes);
+    if (netOk) curl_global_init(CURL_GLOBAL_DEFAULT);
+    Result amRes = amInit();
+    bool amOk = R_SUCCEEDED(amRes);
+    if (!netOk) say("通信初期化に失敗 (0x%08lX)", (unsigned long)socRes);
+    if (!amOk) say("導入サービスに失敗 (0x%08lX)", (unsigned long)amRes);
     int instVer = amOk ? installed_version() : -1;
     bool updateFailed = false;
 
@@ -319,8 +327,16 @@ int main(void) {
         char url[1024], sha[80], verStr[32] = "?";
         int ciaVer = -1;
         say("最新版を確認しています...");
-        if (fetch_entry(url, sizeof(url), sha, sizeof(sha), &ciaVer,
-                        verStr, sizeof(verStr))) {
+        bool fetched = false;
+        for (int attempt = 0; attempt < 3 && !fetched; attempt++) {
+            if (attempt > 0) {
+                say("再試行しています (%d/3)...", attempt + 1);
+                svcSleepThread(1000 * 1000 * 1000LL);
+            }
+            fetched = fetch_entry(url, sizeof(url), sha, sizeof(sha), &ciaVer,
+                                  verStr, sizeof(verStr));
+        }
+        if (fetched) {
             char ib[32], sb[32];
             fmt_ver(ib, sizeof(ib), instVer);
             fmt_ver(sb, sizeof(sb), ciaVer);
@@ -347,6 +363,26 @@ int main(void) {
             updateFailed = true;
         }
     }
+
+    // 取得できなくても、SDの cia/ にCIAがあればそこから導入する
+    // (復旧パック・注入パック同梱CIAでオフラインでも初回セットアップ可)
+    if (amOk && (instVer < 0 || forceUpdate) && (updateFailed || !netOk)) {
+        char dst[256];
+        snprintf(dst, sizeof(dst), "sdmc:/cia/%s", CIA_FILE);
+        FILE *probe = fopen(dst, "rb");
+        if (probe) {
+            fclose(probe);
+            say("SD内の %s から導入します...", CIA_FILE);
+            if (install_cia(dst)) {
+                instVer = installed_version();
+                say("SD内CIAから導入しました。");
+                updateFailed = false;
+            } else {
+                say("SD内CIAの導入に失敗しました。");
+            }
+        }
+    }
+    if (!netOk && amOk && instVer < 0) updateFailed = true;
 
     if (forceUpdate || updateFailed)
         wait_a("Aボタンで進む");
