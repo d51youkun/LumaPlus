@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""browser-v1.0.0 リリース: 一時workflow経由で資産を上げる。"""
+"""browser-v1.0.1 リリース: 一時workflow経由で資産を上げる。"""
 import base64
 import hashlib
 import importlib.util
@@ -8,9 +8,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 REPO = "d51youkun/LumaPlus"
-TAG = "browser-v1.0.0"
-TMP = "tmp-browser100"
-WF = ".github/workflows/tmp-upload-browser100.yml"
+TAG = "browser-v1.0.1"
+TMP = "tmp-browser101"
+WF = ".github/workflows/tmp-upload-browser101.yml"
 
 spec = importlib.util.spec_from_file_location(
     "github_auto", Path.home() / "workspace/custom-connectors/custom.github-auto/bin/github_auto.py")
@@ -18,18 +18,18 @@ gh = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gh)
 call = gh.call
 
-NOTES = """3DS用Webブラウザ v1.0.0。実機未確認。
+NOTES = """3DS用Webブラウザ v1.0.1。実機未確認。起動して固まる問題の修正: ネットワーク初期化を起動時から初回通信時へ遅延し、ホーム画面を先に表示。
 
 Chromeそのもの(Chromium/Blink/V8/Chrome拡張)は3DSのメモリ・CPUでは動作しないため、可能な最良として軽量テキスト描画ブラウザを自作しました。JavaScript必須のページは本文が取れないことがあります。
 
 - URL入力 (X) / 検索 (Y) / リンク移動 (L/R+A) / 戻る (B) / スクロール
 - 広告ブロックを拡張機能としてネイティブ内蔵 (広告・トラッカードメイン遮断+スクリプト/iframe除去、遮断件数表示。AdGuard互換の考え方の自作フィルタで、AdGuard本体/Chrome拡張ではありません)
 - 拡張機能メニュー (SELECT): 広告ブロック/ダークモード/スクリプト除去の切替、SD保存
-- HTTPS対応。注入パック v1.8.0 で本家インターネットブラウザーと置き換え注入もできます
+- HTTPS対応。個別注入で本家インターネットブラウザーと置き換え注入もできます
 - FBIのQRコード、または改造ストアからインストールできます
 """
 
-WORKFLOW = f"""name: tmp-upload-browser100
+WORKFLOW = f"""name: tmp-upload-browser101
 on: workflow_dispatch
 permissions:
   contents: write
@@ -42,7 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{{{ github.token }}}}
         run: |
-          gh release create {TAG} {TMP}/LumaBrowser.cia {TMP}/LumaBrowser.3dsx --title "Webブラウザ v1.0.0 (広告ブロック内蔵)" --notes-file {TMP}/notes.md
+          gh release create {TAG} {TMP}/LumaBrowser.cia {TMP}/LumaBrowser.3dsx --title "Webブラウザ v1.0.1 (広告ブロック内蔵)" --notes-file {TMP}/notes.md
 """
 
 
@@ -82,14 +82,14 @@ def main():
         if p.startswith(TMP):
             print(p, len(d), hashlib.sha256(d).hexdigest())
     print("files", len(assets))
-    commit_files(assets, "Webブラウザ v1.0.0 広告ブロック内蔵・拡張機能メニュー")
-    call("POST", f"/repos/{REPO}/actions/workflows/tmp-upload-browser100.yml/dispatches",
+    commit_files(assets, "Webブラウザ v1.0.1 広告ブロック内蔵・拡張機能メニュー")
+    call("POST", f"/repos/{REPO}/actions/workflows/tmp-upload-browser101.yml/dispatches",
          {"ref": "main"})
     print("dispatched")
     for _ in range(60):
         time.sleep(10)
         runs = call("GET", f"/repos/{REPO}/actions/runs?per_page=5")["workflow_runs"]
-        run = next((r for r in runs if r["name"] == "tmp-upload-browser100"), None)
+        run = next((r for r in runs if r["name"] == "tmp-upload-browser101"), None)
         if run:
             print("run", run["status"], run.get("conclusion"))
             if run["status"] == "completed":
@@ -101,7 +101,7 @@ def main():
     print("release", rel["html_url"])
     for a in rel["assets"]:
         print(" asset", a["name"], a["size"], a.get("digest"))
-    commit_files({}, "一時workflow/tmp削除 (browser100)",
+    commit_files({}, "一時workflow/tmp削除 (browser101)",
                  delete=[p for p in assets if p.startswith(TMP + "/")] + [WF])
     print("cleaned")
 

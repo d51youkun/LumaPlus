@@ -20,7 +20,7 @@
 #include <sys/stat.h>
 #include <malloc.h>
 
-#define VERSION "1.0.0"
+#define VERSION "1.0.1"
 #define MAX_PAGE (4*1024*1024)
 #define MAX_LINES 4000
 #define MAX_LINKS 256
@@ -40,6 +40,16 @@ static char links[MAX_LINKS][1024];
 static char linkText[MAX_LINKS][128];
 static int linkCount = 0, linkSel = 0;
 static char history[32][1024]; static int histCount = 0;
+static bool netReady = false, netFailed = false;
+static u32 *socBuffer = NULL;
+static bool ensure_net(void){
+ if(netReady)return true;
+ if(netFailed)return false;
+ socBuffer=(u32*)memalign(0x1000,0x100000);
+ if(!socBuffer||R_FAILED(socInit(socBuffer,0x100000))){netFailed=true;return false;}
+ if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){netFailed=true;return false;}
+ netReady=true; return true;
+}
 
 static const char *AD_DOMAINS[] = {
  "doubleclick.net","googlesyndication.com","googleadservices.com","google-analytics.com",
@@ -160,7 +170,8 @@ static void parse_html(const char *html,const char *base){
  #define FLUSH() do{ if(tn){text[tn]=0;decode_entities(text); \
    char *s=text; while(*s==' ')s++; \
    if(*s)add_line(s); tn=0;} }while(0)
- while(*p){
+ long guard=0;
+ while(*p&&guard++<8000000L){
    if(*p=='<'){
      const char *end=strchr(p,'>'); if(!end)break;
      const char *t=p+1; bool closing=(*t=='/'); if(closing)t++;
@@ -251,6 +262,7 @@ static void navigate(const char *urlIn,bool pushHist){
  }
  if(host_blocked(url)){blockedCount++;say("広告/トラッカードメインを遮断しました");return;}
  say("読み込み中...");
+ if(!ensure_net()){say("ネットワーク初期化に失敗しました");return;}
  MemBuf m={0};
  CURL *curl=curl_easy_init(); if(!curl){say("初期化失敗");return;}
  curl_easy_setopt(curl,CURLOPT_URL,url);
@@ -349,10 +361,8 @@ int main(void){
  top=C2D_CreateScreenTarget(GFX_TOP,GFX_LEFT);
  bottom=C2D_CreateScreenTarget(GFX_BOTTOM,GFX_LEFT);
  font=C2D_FontLoadSystem(CFG_REGION_JPN);
- textBuf=C2D_TextBufNew(16384);
- lines=malloc(sizeof(char[LINE_LEN])*MAX_LINES);
- socInit((u32*)memalign(0x1000,0x100000),0x100000);
- curl_global_init(CURL_GLOBAL_DEFAULT);
+ textBuf=C2D_TextBufNew(32768);
+ lines=calloc(MAX_LINES,sizeof(char[LINE_LEN]));
  load_settings();
  navigate("about:home",false);
  while(aptMainLoop()){
@@ -374,7 +384,7 @@ int main(void){
    draw();
  }
  save_settings();
- curl_global_cleanup(); socExit();
+ if(netReady){curl_global_cleanup(); socExit();}
  C2D_TextBufDelete(textBuf); C2D_FontFree(font);
  C2D_Fini(); C3D_Fini(); gfxExit();
  return 0;

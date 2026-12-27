@@ -1,4 +1,4 @@
-# Webブラウザ (LumaBrowser) v1.0.0
+# Webブラウザ (LumaBrowser) v1.0.1
 
 洋平希望「Chromeベース、拡張機能ネイティブでAdGuard、本家インターネットブラウザーと置き換え(注入)」への実装。
 
