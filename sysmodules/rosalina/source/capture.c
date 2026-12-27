@@ -2,14 +2,18 @@
  *
  * L + DPadDown + START toggles recording in any title, without the
  * plugin loader. Both screens are stacked (top 400x240 over bottom
- * 320x240 centered) into a 400x480 MJPEG AVI at 15 fps with PCM
+ * 320x240 centered) into a 400x480 MJPEG AVI at 12 fps with PCM
  * audio, saved to sdmc:/video/rec_<datetime>.avi. While recording,
  * the LEDs glow red and a small red mark blinks at the top-right
  * of the top screen; the mark is drawn after each frame grab (and
  * the original pixels are restored before the next grab), so it
  * does not end up in the video.
  *
- * Video: integer JPEG encoder, 4:2:2, quality 88. Frames carry
+ * Video: integer JPEG encoder, 4:2:0, quality 84. The grab itself
+ * only copies the raw framebuffers (contiguous columns); pixel
+ * conversion runs in the low-priority encoder thread, and SD
+ * writes are buffered, so recording stays off the foreground
+ * title's way. Frames carry
  * grab timestamps; if the encoder falls behind, the previous
  * frame is duplicated in the AVI so the video keeps real-time
  * duration instead of playing back too fast.
@@ -40,12 +44,17 @@
 
 #define CAP_WIDTH       400
 #define CAP_HEIGHT      480
-#define CAP_FPS         15
-#define CAP_QUALITY     88
+#define CAP_FPS         12
+#define CAP_QUALITY     84
 #define CAP_RGB_SIZE    (CAP_WIDTH * CAP_HEIGHT * 3)
+// Raw framebuffer slot: packed columns (240 px each, up to 4 B/px),
+// top screen 400 columns then bottom screen 320 columns.
+#define CAP_RAW_TOP     (400 * 240 * 4)
+#define CAP_RAW_SIZE    ((400 + 320) * 240 * 4)
+#define CAP_WRITE_BUF   (128 * 1024)
 #define CAP_JPG_CAP     (256 * 1024)
 #define CAP_SLOTS_MAX   4
-#define CAP_FRAMES_MAX  (15 * 60 * 30) // 30 minutes of video frames
+#define CAP_FRAMES_MAX  (CAP_FPS * 60 * 30) // 30 minutes of video frames
 #define CAP_INDEX_MAX   (CAP_FRAMES_MAX * 2) // video + audio chunks
 #define CAP_COMBO       (KEY_L | KEY_DDOWN | KEY_START)
 
@@ -63,10 +72,15 @@
 // self-screenshot: 0x0D800000).
 #define CAP_MEM_ADDR    0x0E000000
 #define CAP_MEM_SIZE(slots) \
-    (((slots) * CAP_RGB_SIZE + 2 * CAP_JPG_CAP + CAP_INDEX_MAX * 8 + \
+    (((slots) * CAP_RAW_SIZE + CAP_RGB_SIZE + CAP_WRITE_BUF + \
+      2 * CAP_JPG_CAP + CAP_INDEX_MAX * 8 + \
       CAP_AUDIO_RING * 4 + 0xFFF) & ~0xFFFu)
 
-static u8 *capRgb[CAP_SLOTS_MAX]; // ring of RGB frames
+static u8 *capRaw[CAP_SLOTS_MAX]; // ring of raw framebuffer grabs
+static u8 *capRgb;                // encoder-side RGB frame
+static u8 *capWriteBuf;           // buffered SD writes
+static u32 capWriteBufLen = 0;
+static u64 capLogicalPos = 0;     // file position incl. buffered bytes
 static u8 *capJpg;                // JPEG output
 static u8 *capPrevJpg;            // previous JPEG (for duplication)
 static u32 *capIndex;             // AVI idx1 (offset,size|audioFlag)
@@ -78,6 +92,7 @@ static volatile bool capRecording = false;
 static volatile bool capStopRequested = false;
 static volatile int capSlotState[CAP_SLOTS_MAX]; // 0 free, 1 ready, 2 encoding
 static u32 capSlotTickMs[CAP_SLOTS_MAX];         // grab time rel. to start
+static u32 capSlotFormat[CAP_SLOTS_MAX][2];      // FB format per screen
 static u64 capStartTickMs = 0;
 
 static IFile capFile;
@@ -103,7 +118,7 @@ static bool capAudioThreadStarted = false;
 
 static u32 capComboHeldSince = 0; // tick count (ms-ish) for debounce
 static bool capComboWasHeld = false;
-static u64 capNextGrabTick3 = 0;  // next grab time, ms*3 (200/3 ms/frame)
+static u64 capNextGrabTick3 = 0;  // next grab time, ms*3 (250/3 ms/frame)
 static u64 capLastMarkTick = 0;
 
 // Indicator mark: 8x8 red circle-ish block at top-right (x 386..393,
@@ -142,7 +157,8 @@ static u64 captureNowMs(void)
 
 typedef struct
 {
-    u8 *rgb;          // destination RGB frame, or NULL for mark-only
+    u8 *raw;          // destination raw slot, or NULL for mark-only
+    u32 format[2];    // FB format per screen (out)
     bool drawMark;    // draw the red mark after grabbing
     bool restoreMark; // restore saved pixels before grabbing
     // mark state, updated by the kernel-side function
@@ -195,22 +211,46 @@ static void captureConvertPixel(u8 *dst, const u8 *src, u32 format)
     }
 }
 
-// Framebuffers are rotated: pixel(x,y) at base + x*stride + (239-y)*bpp.
-static void captureConvertScreen(u8 *rgb, bool top, int width, int dstX, int dstY)
+// Framebuffers are rotated: pixel(x,y) at base + x*stride + (239-y)*bpp,
+// so each column is contiguous. The grab (kernel backdoor, menu
+// thread) only memcpy's columns into the raw slot; the per-pixel
+// conversion happens later in the low-priority encoder thread.
+static void captureCopyScreenRaw(u8 *raw, bool top, int width, u32 *formatOut)
 {
     u32 format = (top ? GPU_FB_TOP_FMT : GPU_FB_BOTTOM_FMT) & 7;
     u32 stride = top ? GPU_FB_TOP_STRIDE : GPU_FB_BOTTOM_STRIDE;
     u32 pa = Draw_GetCurrentFramebufferAddress(top, true);
     const u8 *base = (const u8 *)KERNPA2VA(pa);
     u32 bpp = capFormatSizes[format];
+    *formatOut = format;
+    for (int x = 0; x < width; x++)
+        memcpy(raw + x * 240 * 4, base + x * stride, 240 * bpp);
+}
 
-    for (int y = 0; y < 240; y++)
+// Encoder thread: raw packed columns -> stacked RGB frame.
+static void captureConvertRawScreen(u8 *rgb, const u8 *raw, u32 format,
+                                    int width, int dstX, int dstY)
+{
+    u32 bpp = capFormatSizes[format];
+    for (int x = 0; x < width; x++)
     {
-        u8 *dst = rgb + ((dstY + y) * CAP_WIDTH + dstX) * 3;
-        const u8 *col = base + (239 - y) * bpp;
-        for (int x = 0; x < width; x++, dst += 3)
-            captureConvertPixel(dst, col + x * stride, format);
+        const u8 *col = raw + x * 240 * 4;
+        u8 *dst = rgb + (dstY * CAP_WIDTH + dstX + x) * 3;
+        for (int y = 0; y < 240; y++, dst += CAP_WIDTH * 3)
+            captureConvertPixel(dst, col + (239 - y) * bpp, format);
     }
+}
+
+static void captureConvertRawFrame(u8 *rgb, const u8 *raw,
+                                   const u32 format[2])
+{
+    for (int y = 240; y < CAP_HEIGHT; y++)
+    {
+        memset(rgb + (y * CAP_WIDTH) * 3, 0, 40 * 3);
+        memset(rgb + (y * CAP_WIDTH + 360) * 3, 0, 40 * 3);
+    }
+    captureConvertRawScreen(rgb, raw, format[0], 400, 0, 0);
+    captureConvertRawScreen(rgb, raw + CAP_RAW_TOP, format[1], 320, 40, 240);
 }
 
 static void captureMarkPixels(u8 *saved, u32 pa, u32 stride, u32 format, bool draw)
@@ -259,17 +299,11 @@ static void captureKernelMain(CaptureKernelArgs *args)
         args->markDrawn = false;
     }
 
-    if (args->rgb != NULL)
+    if (args->raw != NULL)
     {
-        // Only the side bars beside the bottom screen need clearing;
-        // both screens overwrite everything else.
-        for (int y = 240; y < CAP_HEIGHT; y++)
-        {
-            memset(args->rgb + (y * CAP_WIDTH) * 3, 0, 40 * 3);
-            memset(args->rgb + (y * CAP_WIDTH + 360) * 3, 0, 40 * 3);
-        }
-        captureConvertScreen(args->rgb, true, 400, 0, 0);
-        captureConvertScreen(args->rgb, false, 320, 40, 240);
+        captureCopyScreenRaw(args->raw, true, 400, &args->format[0]);
+        captureCopyScreenRaw(args->raw + CAP_RAW_TOP, false, 320,
+                             &args->format[1]);
     }
 
     if (args->drawMark)
@@ -283,10 +317,10 @@ static void captureKernelMain(CaptureKernelArgs *args)
     }
 }
 
-static void captureBackdoor(u8 *rgb, bool drawMark)
+static void captureBackdoor(u8 *raw, u32 format[2], bool drawMark)
 {
     CaptureKernelArgs args;
-    args.rgb = rgb;
+    args.raw = raw;
     args.drawMark = drawMark;
     args.restoreMark = true;
     args.markSaved = capMarkSaved;
@@ -295,6 +329,11 @@ static void captureBackdoor(u8 *rgb, bool drawMark)
     args.markFormat = capMarkFormat;
     args.markDrawn = capMarkDrawn;
     svcCustomBackdoor(captureKernelMain, &args);
+    if (format != NULL)
+    {
+        format[0] = args.format[0];
+        format[1] = args.format[1];
+    }
     capMarkPa = args.markPa;
     capMarkStride = args.markStride;
     capMarkFormat = args.markFormat;
@@ -337,19 +376,51 @@ static void captureAudioThreadMain(void)
                        (CAP_AUDIO_FRAME - first) * 4);
             capAudioRingWrite += CAP_AUDIO_FRAME;
         }
-        svcSleepThread(1 * 1000 * 1000LL);
+        svcSleepThread(2 * 1000 * 1000LL);
     }
 }
 
 // ---------- AVI writing (encoder thread) ----------
 
+static Result capFlushWriteBuf(void)
+{
+    if (capWriteBufLen == 0)
+        return 0;
+    u64 total = 0;
+    Result res = IFile_Write(&capFile, &total, capWriteBuf,
+                             capWriteBufLen, 0);
+    if (R_SUCCEEDED(res) && total != capWriteBufLen)
+        res = -1;
+    capWriteBufLen = 0;
+    return res;
+}
+
+// Buffered: chunk headers, JPEGs and audio accumulate and reach
+// the SD card in 128 KB writes instead of many small FS calls,
+// which keeps the foreground title from stalling on FS traffic.
 static Result capWrite(const void *buf, u32 len)
 {
-    u64 total = 0;
-    Result res = IFile_Write(&capFile, &total, buf, len, 0);
-    if (R_SUCCEEDED(res) && total != len)
-        res = -1;
-    return res;
+    capLogicalPos += len;
+    if (len >= CAP_WRITE_BUF)
+    {
+        Result res = capFlushWriteBuf();
+        if (R_FAILED(res))
+            return res;
+        u64 total = 0;
+        res = IFile_Write(&capFile, &total, buf, len, 0);
+        if (R_SUCCEEDED(res) && total != len)
+            res = -1;
+        return res;
+    }
+    if (capWriteBufLen + len > CAP_WRITE_BUF)
+    {
+        Result res = capFlushWriteBuf();
+        if (R_FAILED(res))
+            return res;
+    }
+    memcpy(capWriteBuf + capWriteBufLen, buf, len);
+    capWriteBufLen += len;
+    return 0;
 }
 
 static void capPutU32(u32 v) { capWrite(&v, 4); }
@@ -404,9 +475,11 @@ static void capWriteAviHeader(void)
 
 static void capPatchU32(u64 offset, u32 v)
 {
+    capFlushWriteBuf();
     u64 saved = capFile.pos;
     capFile.pos = offset;
-    capWrite(&v, 4);
+    u64 total = 0;
+    IFile_Write(&capFile, &total, &v, 4, 0);
     capFile.pos = saved;
 }
 
@@ -504,7 +577,8 @@ static void capFinishFile(void)
         capPutU32(capIndex[i * 2]);
         capPutU32(size & 0x7FFFFFFFu);
     }
-    u64 fileSize = capFile.pos;
+    capFlushWriteBuf();
+    u64 fileSize = capLogicalPos;
     capPatchU32(4, (u32)fileSize - 8);
     capPatchU32(48, capFramesWritten);
     capPatchU32(140, capFramesWritten);
@@ -545,7 +619,9 @@ static void captureEncoderThreadMain(void)
                        capFramesWritten < CAP_FRAMES_MAX)
                     capWriteVideoFrame(capPrevJpg, capPrevJpgSize);
 
-                u32 jpgSize = CaptureJpeg_Encode(capRgb[slot], CAP_WIDTH,
+                captureConvertRawFrame(capRgb, capRaw[slot],
+                                       capSlotFormat[slot]);
+                u32 jpgSize = CaptureJpeg_Encode(capRgb, CAP_WIDTH,
                                                  CAP_HEIGHT, CAP_QUALITY,
                                                  capJpg, CAP_JPG_CAP);
                 if (jpgSize != 0 && capFramesWritten < CAP_FRAMES_MAX)
@@ -583,8 +659,10 @@ static bool captureAllocMem(void)
             continue;
         u8 *base = (u8 *)CAP_MEM_ADDR;
         for (int i = 0; i < slots; i++)
-            capRgb[i] = base + i * CAP_RGB_SIZE;
-        capJpg = base + slots * CAP_RGB_SIZE;
+            capRaw[i] = base + i * CAP_RAW_SIZE;
+        capRgb = base + slots * CAP_RAW_SIZE;
+        capWriteBuf = capRgb + CAP_RGB_SIZE;
+        capJpg = capWriteBuf + CAP_WRITE_BUF;
         capPrevJpg = capJpg + CAP_JPG_CAP;
         capIndex = (u32 *)(capPrevJpg + CAP_JPG_CAP);
         capAudioRing = (s16 *)((u8 *)capIndex + CAP_INDEX_MAX * 8);
@@ -663,6 +741,8 @@ static bool captureStart(void)
                                    FS_OPEN_CREATE | FS_OPEN_WRITE)))
         return false;
     capFileOpen = true;
+    capWriteBufLen = 0;
+    capLogicalPos = 0;
     capFramesWritten = 0;
     capIndexEntries = 0;
     capMoviDataSize = 0;
@@ -688,7 +768,7 @@ static void captureStop(void)
     capRecording = false;
     captureSetLed(false);
     // Erase the mark right away.
-    captureBackdoor(NULL, false);
+    captureBackdoor(NULL, NULL, false);
     capStopRequested = true;
     svcSignalEvent(capWakeEvent);
     // The encoder thread finishes the file asynchronously; a new
@@ -705,17 +785,20 @@ void Capture_Init(void)
         return;
     if (R_FAILED(svcCreateEvent(&capWakeEvent, RESET_STICKY)))
         return;
-    // System core, above the old low priority so encoding keeps up
-    // with 15 fps; still below games and the menu.
+    // System core, deliberately below the menu thread (52) and
+    // foreground titles: recording must never preempt the game or
+    // HOME. Cheaper encoding (12 fps, 4:2:0) plus frame
+    // duplication keeps the video real-time even when the encoder
+    // only gets leftover cycles.
     if (R_SUCCEEDED(MyThread_Create(&capThread, captureEncoderThreadMain,
                                     capThreadStack, sizeof(capThreadStack),
-                                    0x28, CORE_SYSTEM)))
+                                    0x38, CORE_SYSTEM)))
         capThreadStarted = true;
     if (capThreadStarted &&
         R_SUCCEEDED(MyThread_Create(&capAudioThread, captureAudioThreadMain,
                                     capAudioThreadStack,
                                     sizeof(capAudioThreadStack),
-                                    0x20, CORE_SYSTEM)))
+                                    0x36, CORE_SYSTEM)))
         capAudioThreadStarted = true;
     (void)capAudioThreadStarted;
 }
@@ -745,12 +828,12 @@ void Capture_Poll(u32 keysHeld)
     if (!capRecording)
         return;
 
-    // Grab at 15 fps (200/3 ms interval, accumulated to avoid drift).
+    // Grab at 12 fps (250/3 ms interval, accumulated to avoid drift).
     if (nowMs * 3 >= capNextGrabTick3)
     {
-        capNextGrabTick3 += 200;
+        capNextGrabTick3 += 250;
         if (capNextGrabTick3 < nowMs * 3)
-            capNextGrabTick3 = nowMs * 3 + 200;
+            capNextGrabTick3 = nowMs * 3 + 250;
         int slot = -1;
         for (int i = 0; i < capSlots; i++)
             if (capSlotState[i] == 0) { slot = i; break; }
@@ -758,7 +841,7 @@ void Capture_Poll(u32 keysHeld)
         {
             bool blinkOn = ((nowMs / 500) % 2) == 0;
             capSlotTickMs[slot] = (u32)(nowMs - capStartTickMs);
-            captureBackdoor(capRgb[slot], blinkOn);
+            captureBackdoor(capRaw[slot], capSlotFormat[slot], blinkOn);
             capSlotState[slot] = 1;
             svcSignalEvent(capWakeEvent);
             capLastMarkTick = nowMs;
@@ -769,10 +852,10 @@ void Capture_Poll(u32 keysHeld)
     }
 
     // Keep the mark visible between grabs (games redraw over it).
-    if (nowMs - capLastMarkTick >= 100)
+    if (nowMs - capLastMarkTick >= 200)
     {
         capLastMarkTick = nowMs;
         bool blinkOn = ((nowMs / 500) % 2) == 0;
-        captureBackdoor(NULL, blinkOn);
+        captureBackdoor(NULL, NULL, blinkOn);
     }
 }
