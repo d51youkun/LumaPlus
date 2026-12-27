@@ -46,7 +46,16 @@ bool isTitleLaunchPrevented(u64 titleId)
     s64 numKips = 0;
 
     svcGetSystemInfo(&numKips, 26, 0);
-    return numKips >= 6 && (titleId & ~(N3DS_TID_MASK | 1)) == 0x0004003000008A02ULL; // ErrDisp
+    if (numKips >= 6 && (titleId & ~(N3DS_TID_MASK | 1)) == 0x0004003000008A02ULL) // ErrDisp
+        return true;
+    // Luma+: optional update-notification block (default OFF, kept as
+    // insurance). Preventing nim from launching stops it contacting
+    // the update server; Rosalina registers dummy nim:* services so
+    // NS/HOME do not stall waiting for nim (see nim_stub.c).
+    if (CONFIG(BLOCKUPDATENOTIFY) &&
+        (titleId & ~(N3DS_TID_MASK | 1)) == 0x0004013000002C02ULL) // nim
+        return true;
+    return false;
 }
 
 // Luma+: eShop (tiger) + mint applet launch block, all regions except CHN
