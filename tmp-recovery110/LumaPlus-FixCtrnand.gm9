@@ -1,0 +1,26 @@
+# Luma+ CTRNAND boot.firm fix v1.1.0
+set SUCCESSMSG "完了しました。再起動してください。"
+echo "================================\n  本体boot.firmをLuma+へ v1.1.0\n================================\n本体(CTRNAND)ルートのboot.firmを\nSDルートのLuma+ boot.firmで\n置き換えます。\nInjectAllが毎回出る問題用です。"
+if not find 0:/boot.firm NULL
+echo "エラー: SDルートにboot.firmがありません。中止しました。"
+goto done
+end
+shaget 0:/boot.firm SDSHA
+echo "SD boot.firmハッシュ:\n$[SDSHA]"
+ask "本体(CTRNAND)のboot.firmをLuma+に置き換えますか？"
+cp -n 1:/boot.firm 0:/gm9/backup-ctrnand-boot.firm
+allow -a 1:/
+cp -w -n 0:/boot.firm 1:/boot.firm
+shaget 1:/boot.firm CTRSHA
+if not chk $[SDSHA] $[CTRSHA]
+echo "エラー: 書き込み確認に失敗しました。\nSD: $[SDSHA]\n本体: $[CTRSHA]"
+goto done
+end
+for 0:/luma/payloads InjectAll*.firm
+rm -o -s $[FORPATH]
+next
+for 0:/luma/payloads RestoreAll*.firm
+rm -o -s $[FORPATH]
+next
+echo "本体boot.firmをLuma+に置き換えました。\nハッシュ確認OK:\n$[CTRSHA]\n再起動してInjectAllが出ないか\n確認してください。"
+@done
