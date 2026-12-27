@@ -1,11 +1,9 @@
 /* Luma+ built-in screen recording: minimal baseline JPEG encoder
-   (4:2:0, standard Huffman tables). Ported to C from the Luma+
-   capture plugin (capture/Sources/jpeg.hpp), written for Luma+.
-   Input: RGB888, width/height multiple of 16.
+   (4:2:2, standard Huffman tables, integer-only).
+   Input: RGB888, width multiple of 16, height multiple of 8.
    GPL-3.0-or-later, same as the rest of Luma+. */
 
 #include <3ds.h>
-#include <math.h>
 #include <string.h>
 #include "capture_jpeg.h"
 
@@ -62,6 +60,9 @@ static const u8 kAcChrVal[162]  = {
 
 typedef struct { u16 code[256]; u8 len[256]; } Huff;
 
+static Huff dcL, acL, dcC, acC;
+static bool huffReady = false;
+
 static void BuildHuff(Huff *h, const u8 *bits, const u8 *vals)
 {
     memset(h, 0, sizeof(*h));
@@ -90,7 +91,7 @@ typedef struct
     bool overflow;
 } Writer;
 
-static void WriterByte(Writer *w, u8 b)
+static inline void WriterByte(Writer *w, u8 b)
 {
     if (w->pos >= w->capacity)
     {
@@ -103,7 +104,7 @@ static void WriterByte(Writer *w, u8 b)
 static void WriterMarker(Writer *w, u8 m) { WriterByte(w, 0xFF); WriterByte(w, m); }
 static void WriterU16(Writer *w, u16 v) { WriterByte(w, v >> 8); WriterByte(w, v & 0xFF); }
 
-static void WriterBits(Writer *w, u32 code, int len)
+static inline void WriterBits(Writer *w, u32 code, int len)
 {
     w->bitbuf = (w->bitbuf << len) | code;
     w->bitcnt += len;
@@ -122,49 +123,56 @@ static void WriterFlush(Writer *w)
     if (w->bitcnt) WriterBits(w, (1u << (8 - w->bitcnt)) - 1, 8 - w->bitcnt);
 }
 
-static int Category(int v)
+static inline int Category(int v)
 {
     if (v < 0) v = -v;
-    int n = 0;
-    while (v) { n++; v >>= 1; }
-    return n;
+    return v ? 32 - __builtin_clz((u32)v) : 0;
 }
 
-static void EncodeBlock(Writer *w, const float *blk, const u8 *qtab,
+/* Integer FDCT (separable, 13-bit fixed-point cosine table).
+ * Input samples are level-shifted (-128..127). Output is scaled by
+ * 8 relative to the JPEG definition, folded into quantization. */
+static const s16 kCos[8][8] = {
+    { 5793, 5793, 5793, 5793, 5793, 5793, 5793, 5793},
+    { 8035, 6811, 4551, 1596,-1596,-4551,-6811,-8035},
+    { 7568, 3135,-3135,-7568,-7568,-3135, 3135, 7568},
+    { 6811,-1596,-8035,-4551, 4551, 8035, 1596,-6811},
+    { 5793,-5793,-5793, 5793, 5793,-5793,-5793, 5793},
+    { 4551,-8035, 1596, 6811,-6811,-1596, 8035,-4551},
+    { 3135,-7568, 7568,-3135,-3135, 7568,-7568, 3135},
+    { 1596,-4551, 6811,-8035, 8035,-6811, 4551,-1596},
+};
+
+/* qinv[i] = 2^20 / (qtab[i] * 4) precomputed per quality. */
+static void EncodeBlock(Writer *w, const s16 *blk, const u32 *qinv,
                         const Huff *dc, const Huff *ac, int *predDc)
 {
-    // FDCT (separable, float) + quantize
-    static float cosT[8][8];
-    static bool cosInit = false;
-    if (!cosInit)
-    {
-        for (int u = 0; u < 8; u++)
-            for (int x = 0; x < 8; x++)
-                cosT[u][x] = cosf((2 * x + 1) * u * 3.14159265358979f / 16.0f);
-        cosInit = true;
-    }
-    float tmp[64];
+    s32 tmp[64];
     int coef[64];
     for (int y = 0; y < 8; y++)
+    {
+        const s16 *row = blk + y * 8;
         for (int u = 0; u < 8; u++)
         {
-            float s = 0;
-            for (int x = 0; x < 8; x++)
-                s += blk[y * 8 + x] * cosT[u][x];
-            tmp[y * 8 + u] = s;
+            const s16 *c = kCos[u];
+            s32 s = row[0]*c[0] + row[1]*c[1] + row[2]*c[2] + row[3]*c[3]
+                  + row[4]*c[4] + row[5]*c[5] + row[6]*c[6] + row[7]*c[7];
+            tmp[y * 8 + u] = (s + (1 << 8)) >> 9;
         }
+    }
     for (int x = 0; x < 8; x++)
+    {
         for (int v = 0; v < 8; v++)
         {
-            float s = 0;
-            for (int y = 0; y < 8; y++)
-                s += tmp[y * 8 + x] * cosT[v][y];
-            float cu = (x == 0) ? 0.35355339f : 0.5f;
-            float cv = (v == 0) ? 0.35355339f : 0.5f;
-            float val = s * cu * cv;
+            const s16 *c = kCos[v];
+            s32 s = tmp[0*8+x]*c[0] + tmp[1*8+x]*c[1] + tmp[2*8+x]*c[2] + tmp[3*8+x]*c[3]
+                  + tmp[4*8+x]*c[4] + tmp[5*8+x]*c[5] + tmp[6*8+x]*c[6] + tmp[7*8+x]*c[7];
+            /* s is DCT*8*8192; quantize: coef = s/(8192*8*q) */
             int idx = v * 8 + x;
-            coef[idx] = (int)lrintf(val / qtab[idx]);
+            s32 t = (s + (1 << 16)) >> 17;
+            coef[idx] = (int)((t * (s32)qinv[idx] + (1 << 19)) >> 20);
         }
+    }
     int zz[64];
     for (int i = 0; i < 64; i++) zz[i] = coef[kZigzag[i]];
 
@@ -195,23 +203,29 @@ static void EncodeBlock(Writer *w, const float *blk, const u8 *qtab,
 u32 CaptureJpeg_Encode(const u8 *rgb, int width, int height, int quality,
                        u8 *out, u32 outCapacity)
 {
-    if (!rgb || !out || width % 16 || height % 16) return 0;
+    if (!rgb || !out || width % 16 || height % 8) return 0;
     if (quality < 1) quality = 1;
     if (quality > 100) quality = 100;
     int scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
     u8 lumQ[64], chrQ[64];
+    u32 lumInv[64], chrInv[64];
     for (int i = 0; i < 64; i++)
     {
         int a = (kLumQ[i] * scale + 50) / 100;
         lumQ[i] = a < 1 ? 1 : (a > 255 ? 255 : a);
+        lumInv[i] = (u32)((1u << 20) / ((u32)lumQ[i] * 4));
         int b = (kChrQ[i] * scale + 50) / 100;
         chrQ[i] = b < 1 ? 1 : (b > 255 ? 255 : b);
+        chrInv[i] = (u32)((1u << 20) / ((u32)chrQ[i] * 4));
     }
-    Huff dcL, acL, dcC, acC;
-    BuildHuff(&dcL, kDcLumBits, kDcLumVal);
-    BuildHuff(&acL, kAcLumBits, kAcLumVal);
-    BuildHuff(&dcC, kDcChrBits, kDcChrVal);
-    BuildHuff(&acC, kAcChrBits, kAcChrVal);
+    if (!huffReady)
+    {
+        BuildHuff(&dcL, kDcLumBits, kDcLumVal);
+        BuildHuff(&acL, kAcLumBits, kAcLumVal);
+        BuildHuff(&dcC, kDcChrBits, kDcChrVal);
+        BuildHuff(&acC, kAcChrBits, kAcChrVal);
+        huffReady = true;
+    }
 
     Writer w = { out, outCapacity, 0, 0, 0, false };
     WriterMarker(&w, 0xD8); // SOI
@@ -228,7 +242,7 @@ u32 CaptureJpeg_Encode(const u8 *rgb, int width, int height, int quality,
     }
     WriterMarker(&w, 0xC0); WriterU16(&w, 17); WriterByte(&w, 8); // SOF0
     WriterU16(&w, (u16)height); WriterU16(&w, (u16)width); WriterByte(&w, 3);
-    WriterByte(&w, 1); WriterByte(&w, 0x22); WriterByte(&w, 0);
+    WriterByte(&w, 1); WriterByte(&w, 0x21); WriterByte(&w, 0); // Y 2x1
     WriterByte(&w, 2); WriterByte(&w, 0x11); WriterByte(&w, 1);
     WriterByte(&w, 3); WriterByte(&w, 0x11); WriterByte(&w, 1);
     struct { const u8 *bits; const u8 *vals; int n; u8 id; } dhts[4] = {
@@ -248,40 +262,36 @@ u32 CaptureJpeg_Encode(const u8 *rgb, int width, int height, int quality,
     WriterByte(&w, 0); WriterByte(&w, 63); WriterByte(&w, 0);
 
     int predY = 0, predCb = 0, predCr = 0;
-    for (int my = 0; my < height; my += 16)
+    /* 4:2:2 MCU = 16x8: Y,Y,Cb,Cr. Integer YCbCr (BT.601, 8-bit). */
+    for (int my = 0; my < height; my += 8)
         for (int mx = 0; mx < width; mx += 16)
         {
-            // Y blocks (2x2), Cb, Cr (2x2 averaged)
-            for (int by = 0; by < 2; by++)
-                for (int bx = 0; bx < 2; bx++)
+            for (int bx = 0; bx < 2; bx++)
+            {
+                s16 blk[64];
+                for (int y = 0; y < 8; y++)
                 {
-                    float blk[64];
-                    for (int y = 0; y < 8; y++)
-                        for (int x = 0; x < 8; x++)
-                        {
-                            const u8 *p = rgb + ((my + by * 8 + y) * width + mx + bx * 8 + x) * 3;
-                            blk[y * 8 + x] = 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2] - 128.0f;
-                        }
-                    EncodeBlock(&w, blk, lumQ, &dcL, &acL, &predY);
+                    const u8 *p = rgb + ((my + y) * width + mx + bx * 8) * 3;
+                    for (int x = 0; x < 8; x++, p += 3)
+                        blk[y * 8 + x] = (s16)(((77 * p[0] + 150 * p[1] + 29 * p[2] + 128) >> 8) - 128);
                 }
+                EncodeBlock(&w, blk, lumInv, &dcL, &acL, &predY);
+            }
             for (int comp = 0; comp < 2; comp++)
             {
-                float blk[64];
+                s16 blk[64];
                 for (int y = 0; y < 8; y++)
-                    for (int x = 0; x < 8; x++)
+                {
+                    const u8 *p = rgb + ((my + y) * width + mx) * 3;
+                    for (int x = 0; x < 8; x++, p += 6)
                     {
-                        float acc = 0;
-                        for (int dy = 0; dy < 2; dy++)
-                            for (int dx = 0; dx < 2; dx++)
-                            {
-                                const u8 *p = rgb + ((my + y * 2 + dy) * width + mx + x * 2 + dx) * 3;
-                                float r = p[0], g = p[1], b = p[2];
-                                acc += comp == 0 ? (-0.168736f * r - 0.331264f * g + 0.5f * b)
-                                                 : (0.5f * r - 0.418688f * g - 0.081312f * b);
-                            }
-                        blk[y * 8 + x] = acc * 0.25f;
+                        int r = p[0] + p[3], g = p[1] + p[4], b = p[2] + p[5];
+                        blk[y * 8 + x] = comp == 0
+                            ? (s16)(((-43 * r - 85 * g + 128 * b + 256) >> 9))
+                            : (s16)(((128 * r - 107 * g - 21 * b + 256) >> 9));
                     }
-                EncodeBlock(&w, blk, chrQ, &dcC, &acC, comp == 0 ? &predCb : &predCr);
+                }
+                EncodeBlock(&w, blk, chrInv, &dcC, &acC, comp == 0 ? &predCb : &predCr);
             }
         }
     WriterFlush(&w);
