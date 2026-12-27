@@ -1,15 +1,10 @@
-# Luma+ 一括注入 v1.7.0 autorun (GodMode9 scriptrunner)
+# Luma+ 一括注入 v1.7.1 autorun (GodMode9 scriptrunner)
 set SUCCESSMSG "完了しました。再起動します。"
 set OK1 "NG"
 set OK2 "NG"
 set OK3 "NG"
 set OK4 "NG"
-echo "================================\n  Luma+ 一括注入 v1.7.0\n================================\n4アプリ全部を注入します。
-チートストア→ダウンロードプレイ
-日本語FBI→思い出記録帳
-Luma Switcher→eShop
-機能無効化→3DSサウンド
-バックアップは gm9/inject/backup/ に保存します。"
+echo "================================\n  Luma+ 一括注入 v1.7.1\n================================\n4アプリ全部を注入します。\nチートストア→ダウンロードプレイ\n日本語FBI→思い出記録帳\nLuma Switcher→eShop\n機能無効化→3DSサウンド\nバックアップは gm9/inject/backup/ に保存します。"
 @step1
 if not find 0:/gm9/inject/CheatStore-DLPlay.app NULL
 echo "エラー: 注入元 CheatStore-DLPlay.app がありません。中止しました。"
@@ -25,7 +20,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.7.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.7.1\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next1
@@ -87,7 +82,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.7.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.7.1\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next2
@@ -165,7 +160,7 @@ set APPLIST "content内の.app一覧:"
 for $[ESDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "eShop v1.7.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "eShop v1.7.1\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next3
@@ -241,7 +236,7 @@ set APPLIST "content内の.app一覧:"
 for $[SNDDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "3DSサウンド v1.7.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "3DSサウンド v1.7.1\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto next4
@@ -310,4 +305,4 @@ echo "エラー: boot.firmの復帰確認に失敗しました。\nSDルート�
 end
 rm -o -s 0:/gm9/inject/bootmode.txt
 end
-ask "================================\n  Luma+ 一括注入 v1.7.0 おわり\n================================\nチートストア: $[OK1] / 日本語FBI: $[OK2] / Luma Switcher: $[OK3] / 機能無効化: $[OK4]\nNGがある場合は上の表示を確認してください。\nAで再起動します(自動でも再起動します)。"
+ask "================================\n  Luma+ 一括注入 v1.7.1 おわり\n================================\nチートストア: $[OK1] / 日本語FBI: $[OK2] / Luma Switcher: $[OK3] / 機能無効化: $[OK4]\nNGがある場合は上の表示を確認してください。\nAで再起動します(自動でも再起動します)。"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""注入パック v1.7.0 ZIP 組み立て。"""
+"""注入パック v1.7.1 ZIP 組み立て。"""
 import hashlib
 import zipfile
 from pathlib import Path
@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CFW = ROOT.parent
 PACK = CFW / "inject-pack" / "pack"
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 TOP = f"InjectPack-{VERSION}"
 
 README = f"""# Luma+ 注入パック v{VERSION} 一括注入 boot.firm
@@ -90,7 +90,7 @@ def main():
         files[f"gm9/inject/{app}"] = (PACK / "gm9/inject" / app).read_bytes()
     for scr in ("LumaPlus-Inject.gm9", "LumaPlus-Restore.gm9"):
         text = (PACK / "gm9/scripts" / scr).read_text(encoding="utf-8")
-        files[f"gm9/scripts/{scr}"] = text.replace("v1.7.0", f"v{VERSION}").encode()
+        files[f"gm9/scripts/{scr}"] = text.replace("v1.7.1", f"v{VERSION}").encode()
     for cia in ("CheatStore.cia", "FBI-JP.cia", "LumaSwitcher.cia", "FeatureDisable.cia"):
         files[f"cia/{cia}"] = (CFW / "dist/SD/cia" / cia).read_bytes()
     out = CFW / "inject-pack" / f"InjectPack-{VERSION}.zip"

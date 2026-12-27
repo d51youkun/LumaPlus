@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.7.0)。
+"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.7.1)。
 
 GodMode9 (GPL-3.0) の SCRIPT_RUNNER モードを使い、autorun.gm9 を
 VRAM に埋め込んだ .firm を作る。起動するだけで4アプリ全部を
@@ -24,7 +24,7 @@ PACK = CFW / "inject-pack" / "pack"
 SCR = PACK / "gm9" / "scripts"
 INJ = PACK / "gm9" / "inject"
 GM9SRC = CFW / "godmode9-ja" / "src"
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 
 INJECT_SECTIONS = [
     # (label, 表示名, .appファイル)
@@ -85,11 +85,11 @@ def make_autorun(kind: str) -> str:
         ok_marker = "書き込みを確認しました"
         title = "Luma+ 一括注入"
         head = (
-            "4アプリ全部を注入します。\n"
-            "チートストア→ダウンロードプレイ\n"
-            "日本語FBI→思い出記録帳\n"
-            "Luma Switcher→eShop\n"
-            "機能無効化→3DSサウンド\n"
+            "4アプリ全部を注入します。\\n"
+            "チートストア→ダウンロードプレイ\\n"
+            "日本語FBI→思い出記録帳\\n"
+            "Luma Switcher→eShop\\n"
+            "機能無効化→3DSサウンド\\n"
             "バックアップは gm9/inject/backup/ に保存します。"
         )
     else:
@@ -98,9 +98,9 @@ def make_autorun(kind: str) -> str:
         ok_marker = "復元を確認しました"
         title = "Luma+ 一括復元"
         head = (
-            "4アプリ全部を元に戻します。\n"
-            "ダウンロードプレイ / 思い出記録帳\n"
-            "eShop / 3DSサウンド\n"
+            "4アプリ全部を元に戻します。\\n"
+            "ダウンロードプレイ / 思い出記録帳\\n"
+            "eShop / 3DSサウンド\\n"
             "バックアップ gm9/inject/backup/ から復元します。"
         )
     out = [f"# {title} v{VERSION} autorun (GodMode9 scriptrunner)"]
@@ -228,6 +228,8 @@ def main():
     for name, script in (("inject", inject_script), ("restore", restore_script)):
         assert "labelsel" not in script, name
         assert script.count("ask ") == 1, (name, script.count("ask "))
+        for ln, line in enumerate(script.splitlines(), 1):
+            assert line.count(chr(34)) % 2 == 0, (name, ln, line)
     inject_firm = build_firm("InjectAll", inject_script)
     restore_firm = build_firm("RestoreAll", restore_script)
     dist = ROOT / "dist"
