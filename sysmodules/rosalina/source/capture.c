@@ -392,6 +392,35 @@ static bool captureAllocMem(void)
     return true;
 }
 
+// Luma+ 1.5.3: red LED while recording (info LED steady red +
+// power LED red), restored on stop. Best-effort: LED failure must
+// never affect recording. The info-LED pattern cannot be read
+// back, so stop clears it to off; power LED returns to normal
+// (MCU-managed battery state).
+static void captureSetLed(bool recording)
+{
+    if (R_FAILED(mcuHwcInit()))
+        return;
+    InfoLedPattern pattern;
+    memset(&pattern, 0, sizeof(pattern));
+    if (recording)
+    {
+        pattern.delay = 0x10;
+        pattern.smoothing = 0;
+        pattern.loopDelay = 0;
+        pattern.blinkSpeed = 0;
+        memset(pattern.redPattern, 0xFF, sizeof(pattern.redPattern));
+    }
+    else
+    {
+        pattern.delay = 0x10;
+        pattern.loopDelay = 0xFF; // play once (all zero = off)
+    }
+    (void)MCUHWC_SetInfoLedPattern(&pattern);
+    (void)MCUHWC_SetPowerLedState(recording ? LED_RED : LED_NORMAL);
+    mcuHwcExit();
+}
+
 static bool captureStart(void)
 {
     if (!captureAllocMem())
@@ -439,12 +468,14 @@ static bool captureStart(void)
 
     capRecording = true;
     capLastGrabTick = 0;
+    captureSetLed(true);
     return true;
 }
 
 static void captureStop(void)
 {
     capRecording = false;
+    captureSetLed(false);
     // Erase the mark right away.
     captureBackdoor(NULL, false);
     capStopRequested = true;
@@ -458,7 +489,8 @@ static void captureStop(void)
 
 void Capture_Init(void)
 {
-    if (capThreadStarted)
+    // Luma+ 1.5.3: no thread at all when recording is disabled.
+    if (capThreadStarted || !captureEnabled())
         return;
     if (R_FAILED(svcCreateEvent(&capWakeEvent, RESET_STICKY)))
         return;
