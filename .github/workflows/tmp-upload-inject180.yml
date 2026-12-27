@@ -1,0 +1,14 @@
+name: tmp-upload-inject180
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create cheatstore-v1.8.0 tmp-inject180/InjectPack-1.8.0.zip tmp-inject180/InjectAll.firm tmp-inject180/RestoreAll.firm tmp-inject180/LumaPlus-Restore.gm9 --title "注入パック v1.8.0 Webブラウザ注入追加" --notes-file tmp-inject180/notes.md

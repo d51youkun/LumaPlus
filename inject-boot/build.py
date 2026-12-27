@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.7.1)。
+"""InjectAll / RestoreAll ペイロード生成 (注入パック v1.8.0)。
 
 GodMode9 (GPL-3.0) の SCRIPT_RUNNER モードを使い、autorun.gm9 を
-VRAM に埋め込んだ .firm を作る。起動するだけで4アプリ全部を
+VRAM に埋め込んだ .firm を作る。起動するだけで5アプリ全部を
 注入/復元する。個別選択・確認ask・書き込み許可コンボは無し
 (許可は AUTO_UNLOCK + ui.h パッチで自動、echo は短時間表示のみ)。
 
@@ -24,7 +24,7 @@ PACK = CFW / "inject-pack" / "pack"
 SCR = PACK / "gm9" / "scripts"
 INJ = PACK / "gm9" / "inject"
 GM9SRC = CFW / "godmode9-ja" / "src"
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 
 INJECT_SECTIONS = [
     # (label, 表示名, .appファイル)
@@ -32,12 +32,14 @@ INJECT_SECTIONS = [
     ("menu_Inject_FBI-JP_ActivityLog_Only", "日本語FBI", "FBI-JP-ActivityLog.app"),
     ("menu_Inject_LumaSwitcher_eShop_Only", "Luma Switcher", "LumaSwitcher-eShop.app"),
     ("menu_Inject_FeatureDisable_Sound_Only", "機能無効化", "FeatureDisable-Sound.app"),
+    ("menu_Inject_WebBrowser_Browser_Only", "Webブラウザ", "WebBrowser-Browser.app"),
 ]
 RESTORE_SECTIONS = [
     ("menu_Restore_DownloadPlay", "ダウンロードプレイ", None),
     ("menu_Restore_Activity_Log", "思い出記録帳", None),
     ("menu_Restore_eShop", "eShop", None),
     ("menu_Restore_Sound", "3DSサウンド", None),
+    ("menu_Restore_Browser", "インターネットブラウザー", None),
 ]
 
 BOOTMODE_RESTORE = """if find 0:/gm9/inject/bootmode.txt NULL
@@ -85,11 +87,12 @@ def make_autorun(kind: str) -> str:
         ok_marker = "書き込みを確認しました"
         title = "Luma+ 一括注入"
         head = (
-            "4アプリ全部を注入します。\\n"
+            "5アプリ全部を注入します。\\n"
             "チートストア→ダウンロードプレイ\\n"
             "日本語FBI→思い出記録帳\\n"
             "Luma Switcher→eShop\\n"
             "機能無効化→3DSサウンド\\n"
+            "Webブラウザ→インターネットブラウザー\\n"
             "バックアップは gm9/inject/backup/ に保存します。"
         )
     else:
@@ -98,14 +101,14 @@ def make_autorun(kind: str) -> str:
         ok_marker = "復元を確認しました"
         title = "Luma+ 一括復元"
         head = (
-            "4アプリ全部を元に戻します。\\n"
+            "5アプリ全部を元に戻します。\\n"
             "ダウンロードプレイ / 思い出記録帳\\n"
-            "eShop / 3DSサウンド\\n"
+            "eShop / 3DSサウンド / ブラウザ\\n"
             "バックアップ gm9/inject/backup/ から復元します。"
         )
     out = [f"# {title} v{VERSION} autorun (GodMode9 scriptrunner)"]
     out.append(f'set SUCCESSMSG "完了しました。再起動します。"')
-    for i in range(1, 5):
+    for i in range(1, 6):
         out.append(f'set OK{i} "NG"')
     out.append(
         f'echo "================================\\n  {title} v{VERSION}\\n'

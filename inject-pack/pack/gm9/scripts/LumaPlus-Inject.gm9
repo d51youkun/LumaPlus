@@ -1,10 +1,11 @@
-# Luma+ Inject Pack v1.5.0
+# Luma+ Inject Pack v1.7.0
 # CheatStore -> Download Play / FBI-JP -> Activity Log (0004001000020200)
 # Health & Safety injection abandoned in v1.3.1; FBI target is Activity Log only.
+# WebBrowser -> Internet Browser applet (New 3DS JP 0004003020008802).
 # Target .app is resolved from TMD content ID (offset B04), never a fixed name.
 set SUCCESSMSG "完了しました。再起動してください。"
-echo "================================\n  Luma+ 注入パック v1.5.0\n================================\n日本語FBIは思い出記録帳、\nLuma SwitcherはeShop、\n機能無効化は3DSサウンドへ注入します。\nこの v1.5.0 表示が出ない場合は\n古いスクリプトです。FTPで\ngm9/scripts と gm9/inject の\nファイルを上書きしてください。"
-labelsel "Luma+ 注入パック v1.5.0" "menu_*"
+echo "================================\n  Luma+ 注入パック v1.7.0\n================================\n日本語FBIは思い出記録帳、\nLuma SwitcherはeShop、\n機能無効化は3DSサウンドへ注入します。\nこの v1.7.0 表示が出ない場合は\n古いスクリプトです。FTPで\ngm9/scripts と gm9/inject の\nファイルを上書きしてください。"
+labelsel "Luma+ 注入パック v1.7.0" "menu_*"
 
 @menu_Inject_Both
 set DLDIR 1:/title/00040010/00020100/content
@@ -17,7 +18,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.5.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.7.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -73,7 +74,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.5.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.7.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -143,7 +144,7 @@ set APPLIST "content内の.app一覧:"
 for $[DLDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "ダウンロードプレイ v1.5.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "ダウンロードプレイ v1.7.0\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -206,7 +207,7 @@ set APPLIST "content内の.app一覧:"
 for $[ALDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "思い出記録帳 v1.5.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "思い出記録帳 v1.7.0\nタイトルID: 0004001000020200\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -284,7 +285,7 @@ set APPLIST "content内の.app一覧:"
 for $[ESDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "eShop v1.5.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "eShop v1.7.0\nタイトルID: 0004001000020900\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -361,7 +362,7 @@ set APPLIST "content内の.app一覧:"
 for $[SNDDIR] *.app
 set APPLIST "$[APPLIST]\n$[FORPATH]"
 next
-echo "3DSサウンド v1.5.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+echo "3DSサウンド v1.7.0\nタイトルID: 0004001000020500\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
 if not find $[APPPATH] NULL
 echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
 goto done
@@ -406,6 +407,83 @@ goto done
 end
 echo "機能無効化の書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
 fset $[TMDPATH]@B0C:8 00000000000A3000
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
+shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
+inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8
+fset $[TMDPATH]@1DC:2 F000
+fixcmac -o -s $[TMDPATH]
+rm -o -s 0:/gm9/inject/work.app
+rm -o -s 0:/gm9/inject/work.sha
+find "0:/Nintendo 3DS/$[SYSID0]/*" ID1PATH
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000004"
+rm -o -s "$[ID1PATH]/extdata/00000000/00000082/00000000/00000005"
+goto done
+
+
+@menu_Inject_WebBrowser_Browser_Only
+set BRDIR 1:/title/00040030/20008802/content
+if not find $[BRDIR]/*.tmd TMDPATH
+echo "エラー: インターネットブラウザー（0004003020008802）が見つかりません。注入を中止しました。"
+goto done
+end
+set BRSRC 0:/gm9/inject/WebBrowser-Browser.app
+if not find $[BRSRC] NULL
+echo "エラー: 注入元 $[BRSRC] がありません。FTPで上書きしてください。中止しました。"
+goto done
+end
+fget $[TMDPATH]@B04:4 CID
+fget $[TMDPATH]@1DC:2 TMDVER
+fget $[TMDPATH]@B0C:8 TMDSIZE
+set APPPATH $[BRDIR]/$[CID].app
+set APPLIST "content内の.app一覧:"
+for $[BRDIR] *.app
+set APPLIST "$[APPLIST]\n$[FORPATH]"
+next
+echo "インターネットブラウザー v1.7.0\nタイトルID: 0004003020008802\n$[APPLIST]\nTMD: $[TMDPATH]\nTMDコンテンツID: $[CID]\nTMDバージョン(hex): $[TMDVER]\nTMDサイズ(hex): $[TMDSIZE]\n注入先(実ファイル): $[APPPATH]"
+if not find $[APPPATH] NULL
+echo "エラー: TMDが参照する実ファイル $[APPPATH] がありません。中止しました。"
+goto done
+end
+ask "上の注入先へWebブラウザを注入しますか？\n注入先はインターネットブラウザー（0004003020008802）です。\n注入中は本来のインターネットブラウザーは使えません。\n変更は再起動後に反映されます。"
+shaget $[APPPATH] BEFORESHA
+echo "注入前のハッシュ: $[BEFORESHA]"
+shaget $[BRSRC] SRCSHA
+echo "注入元(平文)のハッシュ: $[SRCSHA]"
+mkdir -o -s 0:/gm9/inject/backup
+if not find 0:/gm9/inject/backup/Browser-orig.app NULL
+cp -n $[APPPATH] 0:/gm9/inject/backup/Browser-orig.app
+echo "元のインターネットブラウザー（.app）をバックアップしました。"
+else
+echo "既存のバックアップ（.app）は上書きしません。"
+end
+if not find 0:/gm9/inject/backup/Browser-orig.tmd NULL
+cp -n $[TMDPATH] 0:/gm9/inject/backup/Browser-orig.tmd
+echo "元のインターネットブラウザー（.tmd）をバックアップしました。"
+else
+echo "既存のバックアップ（.tmd）は上書きしません。"
+end
+shaget 0:/gm9/inject/backup/Browser-orig.app BAKSHA
+echo "バックアップのハッシュ: $[BAKSHA]"
+allow -a $[BRDIR]
+for $[BRDIR] *.app
+if not chk $[FORPATH] $[APPPATH]
+rm -o -s $[FORPATH]
+echo "迷子ファイル $[FORPATH] を削除しました。"
+end
+next
+cp -w -n $[BRSRC] 0:/gm9/inject/work.app
+encrypt 0:/gm9/inject/work.app
+shaget 0:/gm9/inject/work.app WORKSHA
+shaget 0:/gm9/inject/work.app 0:/gm9/inject/work.sha
+allow -a $[BRDIR]
+cp -w -n 0:/gm9/inject/work.app $[APPPATH]
+shaget $[APPPATH] DSTSHA
+if not chk $[WORKSHA] $[DSTSHA]
+echo "エラー: Webブラウザの書き込み確認に失敗しました。"
+goto done
+end
+echo "Webブラウザの書き込みを確認しました。\n注入先: $[APPPATH]\n注入後のハッシュ: $[DSTSHA]"
+fset $[TMDPATH]@B0C:8 00000000000A3400
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@B14
 shaget $[TMDPATH]@B04:30 0:/gm9/inject/work.sha
 inject -n 0:/gm9/inject/work.sha $[TMDPATH]@1E8

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""注入パック v1.7.1 ZIP 組み立て。"""
+"""注入パック v1.8.0 ZIP 組み立て。"""
 import hashlib
 import zipfile
 from pathlib import Path
@@ -7,18 +7,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CFW = ROOT.parent
 PACK = CFW / "inject-pack" / "pack"
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 TOP = f"InjectPack-{VERSION}"
 
 README = f"""# Luma+ 注入パック v{VERSION} 一括注入 boot.firm
 
-**起動するだけで4アプリ全部の注入が終わります。** GodMode9スクリプトの
+**起動するだけで5アプリ全部の注入が終わります。** GodMode9スクリプトの
 個別選択はありません。**実機未確認**
 
 - チートストア → ダウンロードプレイ
 - 日本語FBI → 思い出記録帳
 - Luma Switcher → eShop
 - 機能無効化 → ニンテンドー3DSサウンド
+- Webブラウザ → インターネットブラウザー
 
 ## 手順(boot.firm方式・推奨)
 
@@ -46,17 +47,17 @@ START押しながら電源ON → **InjectAll** を選んでください。
   (既存バックアップは上書きしません)
 - 書き込み後はハッシュ照合し、結果を最後に表示します
 - 全部戻す: START押しながら電源ON → **RestoreAll**
-  (バックアップから4アプリ全部を自動復元)
+  (バックアップから5アプリ全部を自動復元)
 - 個別に戻す: GodMode9 → Scripts... → LumaPlus-Restore
 
 ## 同梱物
 
 - `boot.firm` / `Luma+/ペイロード/InjectAll.firm`: 一括注入ペイロード
 - `Luma+/ペイロード/RestoreAll.firm`: 一括復元ペイロード
-- `gm9/inject/*.app`: 注入ランチャー4種
+- `gm9/inject/*.app`: 注入ランチャー5種
 - `gm9/inject/LumaPlus-boot.firm`: 注入後に戻すLuma+ 1.5.16
 - `gm9/scripts/`: 従来の個別注入/復元スクリプト(予備)
-- `cia/`: SD版CIA4本(チートストア / FBI-JP / LumaSwitcher / FeatureDisable)
+- `cia/`: SD版CIA5本(チートストア / FBI-JP / LumaSwitcher / FeatureDisable / LumaBrowser)
 
 注入側は薄いランチャーで、実体はSD版CIAです。以後の更新はCIAを
 入れるだけです。更新確認は起動直後の画面でL+十字キー↑(受付表示・結果画面はAで進む)。
@@ -86,12 +87,13 @@ def main():
         "gm9/inject/bootmode.txt": b"bootmode\n",
     }
     for app in ("CheatStore-DLPlay.app", "FBI-JP-ActivityLog.app",
-                "LumaSwitcher-eShop.app", "FeatureDisable-Sound.app"):
+                "LumaSwitcher-eShop.app", "FeatureDisable-Sound.app",
+                "WebBrowser-Browser.app"):
         files[f"gm9/inject/{app}"] = (PACK / "gm9/inject" / app).read_bytes()
     for scr in ("LumaPlus-Inject.gm9", "LumaPlus-Restore.gm9"):
         text = (PACK / "gm9/scripts" / scr).read_text(encoding="utf-8")
-        files[f"gm9/scripts/{scr}"] = text.replace("v1.7.1", f"v{VERSION}").encode()
-    for cia in ("CheatStore.cia", "FBI-JP.cia", "LumaSwitcher.cia", "FeatureDisable.cia"):
+        files[f"gm9/scripts/{scr}"] = text.replace("v1.7.0", f"v{VERSION}").encode()
+    for cia in ("CheatStore.cia", "FBI-JP.cia", "LumaSwitcher.cia", "FeatureDisable.cia", "LumaBrowser.cia"):
         files[f"cia/{cia}"] = (CFW / "dist/SD/cia" / cia).read_bytes()
     out = CFW / "inject-pack" / f"InjectPack-{VERSION}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
