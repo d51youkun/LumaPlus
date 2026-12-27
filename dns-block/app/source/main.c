@@ -18,7 +18,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 
-#define APP_VERSION "1.0.3"
+#define APP_VERSION "1.0.4"
 
 // 90DNS (任天堂サーバーをブロックする公開DNS)
 static const u8 DNS_PRIMARY[4]   = {163, 172, 141, 219};
@@ -131,18 +131,45 @@ static Result aci_get_ip(u32 header, u8 ip[4]) {
     return rc;
 }
 
-// IPアドレス設定: マップドバッファ(4バイト)で渡す。
-// 静的バッファ記述子で送ると 0xD9001830 (InvalidBufferDescriptor) になる(v1.0.2実機)。
-static Result aci_set_ip(u32 header, const u8 ip[4]) {
-    u32 *cmd = getThreadCommandBuffer();
-    u8 buf[4];
+// IPアドレス設定。0xD9001830 (InvalidBufferDescriptor) が
+// 静的バッファ記述子(v1.0.2)でもマップドバッファR(v1.0.3)でも出たため、
+// 記述子の形式を順に試し、getterで読み戻して一致した形式だけ成功とする。
+static char lastSetForm[32] = "";
+static Result aci_set_ip_form(u32 header, const u8 ip[4], int form) {
+    static u8 buf[64] __attribute__((aligned(64)));
+    memset(buf, 0, sizeof(buf));
     memcpy(buf, ip, 4);
+    u32 *cmd = getThreadCommandBuffer();
     cmd[0] = header;
-    cmd[1] = IPC_Desc_Buffer(4, IPC_BUFFER_R);
+    switch (form) {
+    case 0: cmd[1] = IPC_Desc_StaticBuffer(4, 0); break;
+    case 1: cmd[1] = IPC_Desc_Buffer(4, IPC_BUFFER_RW); break;
+    case 2: cmd[1] = IPC_Desc_StaticBuffer(32, 0); break;
+    case 3: cmd[1] = IPC_Desc_Buffer(32, IPC_BUFFER_RW); break;
+    default: cmd[1] = IPC_Desc_Buffer(4, IPC_BUFFER_R); break;
+    }
     cmd[2] = (u32)buf;
     Result rc = svcSendSyncRequest(aciHandle);
     if (R_SUCCEEDED(rc)) rc = (Result)cmd[1];
     return rc;
+}
+static const char *const SET_FORM_NAMES[] = {
+    "静的4", "マップRW4", "静的32", "マップRW32", "マップR4",
+};
+static Result aci_set_ip(u32 header, u32 getHeader, const u8 ip[4]) {
+    Result lastRc = 0;
+    for (int form = 0; form < 5; form++) {
+        Result rc = aci_set_ip_form(header, ip, form);
+        if (R_FAILED(rc)) { lastRc = rc; continue; }
+        u8 back[4] = {0};
+        if (R_SUCCEEDED(aci_get_ip(getHeader, back)) &&
+            memcmp(back, ip, 4) == 0) {
+            snprintf(lastSetForm, sizeof(lastSetForm), "%s", SET_FORM_NAMES[form]);
+            return 0;
+        }
+        lastRc = rc;
+    }
+    return lastRc ? lastRc : (Result)0xD9001830;
 }
 
 static void refresh_slots(void) {
@@ -225,20 +252,24 @@ static void apply_dns(bool toAuto) {
         Result rc = aci_cmd_u32(ACI_LOAD, i, NULL);
         if (R_SUCCEEDED(rc) && !toAuto) {
             rc = aci_cmd_u32(ACI_SET_AUTODNS, 0, NULL); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 自動DNS設定", i + 1);
-            if (R_SUCCEEDED(rc)) { rc = aci_set_ip(ACI_SET_PRIMARY, DNS_PRIMARY); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 優先DNS設定", i + 1); }
-            if (R_SUCCEEDED(rc)) { rc = aci_set_ip(ACI_SET_SECOND, DNS_SECONDARY); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 代替DNS設定", i + 1); }
+            if (R_SUCCEEDED(rc)) { rc = aci_set_ip(ACI_SET_PRIMARY, ACI_GET_PRIMARY, DNS_PRIMARY); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 優先DNS設定", i + 1); }
+            if (R_SUCCEEDED(rc)) { rc = aci_set_ip(ACI_SET_SECOND, ACI_GET_SECOND, DNS_SECONDARY); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 代替DNS設定", i + 1); }
         } else if (R_SUCCEEDED(rc) && toAuto && haveBackup && restore[i].valid) {
             rc = aci_cmd_u32(ACI_SET_AUTODNS, restore[i].autoDns ? 1 : 0, NULL);
             if (R_SUCCEEDED(rc) && !restore[i].autoDns) {
-                rc = aci_set_ip(ACI_SET_PRIMARY, restore[i].primary);
-                if (R_SUCCEEDED(rc)) rc = aci_set_ip(ACI_SET_SECOND, restore[i].secondary);
+                rc = aci_set_ip(ACI_SET_PRIMARY, ACI_GET_PRIMARY, restore[i].primary);
+                if (R_SUCCEEDED(rc)) rc = aci_set_ip(ACI_SET_SECOND, ACI_GET_SECOND, restore[i].secondary);
             }
         } else if (R_SUCCEEDED(rc) && toAuto) {
             rc = aci_cmd_u32(ACI_SET_AUTODNS, 1, NULL);
         }
         if (R_SUCCEEDED(rc)) { rc = aci_cmd_u32(ACI_UPDATE, i, NULL); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 保存", i + 1); }
         if (R_SUCCEEDED(rc)) done++;
-        else { failed++; lastRc = rc; }
+        else {
+            failed++; lastRc = rc;
+            // 手動DNSのまま0.0.0.0で残さない: 自動取得へ戻す
+            if (!toAuto && slots[i].autoDns) aci_cmd_u32(ACI_SET_AUTODNS, 1, NULL);
+        }
     }
     if (done > 0) {
         Result rc = aci_cmd_u32(ACI_FLUSH, 0, NULL);
@@ -258,9 +289,10 @@ static void apply_dns(bool toAuto) {
             }
         }
     }
-    if (failed == 0 && done > 0)
-        set_status(false, toAuto ? "元のDNSに戻しました。再起動してください"
-                                 : "90DNSに変更しました。再起動してください");
+    if (failed == 0 && done > 0 && !toAuto)
+        set_status(false, "90DNSに変更しました(%s)。再起動してください", lastSetForm);
+    else if (failed == 0 && done > 0)
+        set_status(false, "元のDNSに戻しました。再起動してください");
     else if (done == 0)
         set_status(true, "%sで失敗 (0x%08lX)", failStep[0] ? failStep : "変更", (unsigned long)lastRc);
     else
