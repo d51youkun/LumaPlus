@@ -42,15 +42,15 @@ enum singleOptions
     ENABLEDSIEXTFILTER,
     DISABLEARM11EXCHANDLERS,
     ENABLESAFEFIRMROSALINA,
-    DISABLEESHOP, // Luma+: bit 10
+    DISABLEESHOP, // removed in 1.5.4, bit reserved for ini compat
     HIDEHEALTHANDSAFETY, // Luma+: bit 11
-    AUTODELETEUPDATE, // Luma+: bit 12
-    BLOCKUPDATENOTIFY, // Luma+: bit 13
+    AUTODELETEUPDATE, // removed in 1.5.4, bit reserved
+    BLOCKUPDATENOTIFY, // removed in 1.5.4, bit reserved
     ENABLECAPTURE, // Luma+: bit 14
     ENABLESCREENFILTER, // Luma+: bit 15, default OFF
 };
 
-#define LUMAPLUS_VERSION "1.5.3"
+#define LUMAPLUS_VERSION "1.5.4"
 
 enum multiOptions
 {
