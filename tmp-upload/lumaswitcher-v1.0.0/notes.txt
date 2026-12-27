@@ -1,8 +1,0 @@
-本家LumaとLuma+のboot.firmを切り替えるツールです。公式Lumaのboot.firmは同梱していません。自分で用意したファイルをSDに置いてください。
-
-- 置き場所: LumaSwitcher/luma/boot.firm (本家) / LumaSwitcher/luma-plus/boot.firm (Luma+)
-- 現在どちらか判定して表示、切り替え前にバックアップ、失敗時ロールバック
-- SDルートとCTRNANDルートの両方を切り替えます
-- サンプルZIPの中身をSDルートへコピーしてください
-
-実機未確認です。
