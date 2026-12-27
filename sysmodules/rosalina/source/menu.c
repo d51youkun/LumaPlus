@@ -373,7 +373,7 @@ void menuThreadMain(void)
     u32 loopCount = 0;
     while(!preTerminationRequested)
     {
-        // Poll faster while recording so frames are grabbed at ~15fps;
+        // Poll faster while recording so frames are grabbed at ~12fps;
         // cheats keep their original ~50ms cadence.
         svcSleepThread((Capture_IsRecording() ? 16 : 50) * 1000 * 1000LL);
         if (menuShouldExit)
