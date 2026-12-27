@@ -46,6 +46,7 @@ export HBLDR_DEFAULT_3DSX_TID ?= 000400000D921E00
 # INCLUDES is a list of directories containing header files
 #---------------------------------------------------------------------------------
 APP_TITLE	:=	Luma+
+LUMAPLUS_VERSION := $(strip $(shell cat $(dir $(abspath $(firstword $(MAKEFILE_LIST))))../LUMAPLUS_VERSION.txt))
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 SOURCES		:=	source source/fatfs source/fatfs/sdmmc
@@ -167,7 +168,7 @@ $(OUTPUT).elf	:	$(OFILES)
 $(OFILES_SRC)	: $(HFILES_BIN)
 
 memory.o strings.o:	CFLAGS +=	-O3
-patches.o config.o:	CFLAGS +=	-DCONFIG_TITLE="\"$(APP_TITLE) 1.5.2 設定\""\
+patches.o config.o:	CFLAGS +=	-DCONFIG_TITLE="\"$(APP_TITLE) $(LUMAPLUS_VERSION) 設定\"" -DLUMAPLUS_VERSION="\"$(LUMAPLUS_VERSION)\""\
 								-DVERSION_MAJOR="$(VERSION_MAJOR)" -DVERSION_MINOR="$(VERSION_MINOR)"\
 								-DVERSION_BUILD="$(VERSION_BUILD)" -DISRELEASE="$(IS_RELEASE)" -DCOMMIT_HASH="0x$(COMMIT)"
 config.o ini.o:		CFLAGS +=	-DINI_HANDLER_LINENO=1 -DINI_STOP_ON_FIRST_ERROR=1
