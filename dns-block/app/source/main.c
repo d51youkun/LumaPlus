@@ -18,7 +18,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 
-#define APP_VERSION "1.0.2"
+#define APP_VERSION "1.0.3"
 
 // 90DNS (任天堂サーバーをブロックする公開DNS)
 static const u8 DNS_PRIMARY[4]   = {163, 172, 141, 219};
@@ -116,7 +116,10 @@ static Result aci_get_u32(u32 header, u32 *out) {
     staticBufs[0] = savedDesc;
     staticBufs[1] = savedPtr;
     if (R_SUCCEEDED(rc)) rc = (Result)cmd[1];
-    if (out) *out = recvBuf;
+    // スカラー値は通常パラメータ(cmd[2])、IPは静的バッファで返る。
+    // どちらで返っても拾えるよう両方見る(静的バッファ記述子そのものは除く)。
+    if (out) *out = recvBuf ? recvBuf
+                  : (cmd[2] != IPC_Desc_StaticBuffer(sizeof(recvBuf), 0) ? cmd[2] : 0);
     return rc;
 }
 
@@ -128,13 +131,14 @@ static Result aci_get_ip(u32 header, u8 ip[4]) {
     return rc;
 }
 
-// IPアドレス設定: 静的バッファ(4バイト)で渡す
+// IPアドレス設定: マップドバッファ(4バイト)で渡す。
+// 静的バッファ記述子で送ると 0xD9001830 (InvalidBufferDescriptor) になる(v1.0.2実機)。
 static Result aci_set_ip(u32 header, const u8 ip[4]) {
     u32 *cmd = getThreadCommandBuffer();
     u8 buf[4];
     memcpy(buf, ip, 4);
     cmd[0] = header;
-    cmd[1] = IPC_Desc_StaticBuffer(4, 0);
+    cmd[1] = IPC_Desc_Buffer(4, IPC_BUFFER_R);
     cmd[2] = (u32)buf;
     Result rc = svcSendSyncRequest(aciHandle);
     if (R_SUCCEEDED(rc)) rc = (Result)cmd[1];
@@ -215,13 +219,14 @@ static void apply_dns(bool toAuto) {
     else haveBackup = load_backup(restore);
     int done = 0, failed = 0;
     Result lastRc = 0;
+    char failStep[96] = "";
     for (int i = 0; i < 3; i++) {
         if (!slots[i].valid) continue;
         Result rc = aci_cmd_u32(ACI_LOAD, i, NULL);
         if (R_SUCCEEDED(rc) && !toAuto) {
-            rc = aci_cmd_u32(ACI_SET_AUTODNS, 0, NULL);
-            if (R_SUCCEEDED(rc)) rc = aci_set_ip(ACI_SET_PRIMARY, DNS_PRIMARY);
-            if (R_SUCCEEDED(rc)) rc = aci_set_ip(ACI_SET_SECOND, DNS_SECONDARY);
+            rc = aci_cmd_u32(ACI_SET_AUTODNS, 0, NULL); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 自動DNS設定", i + 1);
+            if (R_SUCCEEDED(rc)) { rc = aci_set_ip(ACI_SET_PRIMARY, DNS_PRIMARY); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 優先DNS設定", i + 1); }
+            if (R_SUCCEEDED(rc)) { rc = aci_set_ip(ACI_SET_SECOND, DNS_SECONDARY); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 代替DNS設定", i + 1); }
         } else if (R_SUCCEEDED(rc) && toAuto && haveBackup && restore[i].valid) {
             rc = aci_cmd_u32(ACI_SET_AUTODNS, restore[i].autoDns ? 1 : 0, NULL);
             if (R_SUCCEEDED(rc) && !restore[i].autoDns) {
@@ -231,22 +236,35 @@ static void apply_dns(bool toAuto) {
         } else if (R_SUCCEEDED(rc) && toAuto) {
             rc = aci_cmd_u32(ACI_SET_AUTODNS, 1, NULL);
         }
-        if (R_SUCCEEDED(rc)) rc = aci_cmd_u32(ACI_UPDATE, i, NULL);
+        if (R_SUCCEEDED(rc)) { rc = aci_cmd_u32(ACI_UPDATE, i, NULL); if (R_FAILED(rc)) snprintf(failStep, sizeof(failStep), "接続先%d 保存", i + 1); }
         if (R_SUCCEEDED(rc)) done++;
         else { failed++; lastRc = rc; }
     }
     if (done > 0) {
-        Result rc = aci_get_u32(ACI_FLUSH, NULL);
+        Result rc = aci_cmd_u32(ACI_FLUSH, 0, NULL);
         if (R_FAILED(rc)) { failed++; lastRc = rc; }
     }
     refresh_slots();
+    if (failed == 0 && done > 0 && !toAuto) {
+        // 読み戻し検証: 優先DNSが90DNSになっていなければ失敗として表示
+        for (int i = 0; i < 3; i++) {
+            if (!slots[i].valid) continue;
+            if (slots[i].autoDns || memcmp(slots[i].primary, DNS_PRIMARY, 4) != 0) {
+                set_status(true, "接続先%dに反映されていません (自動=%lu %u.%u.%u.%u)",
+                           i + 1, (unsigned long)slots[i].autoDns,
+                           slots[i].primary[0], slots[i].primary[1],
+                           slots[i].primary[2], slots[i].primary[3]);
+                return;
+            }
+        }
+    }
     if (failed == 0 && done > 0)
         set_status(false, toAuto ? "元のDNSに戻しました。再起動してください"
                                  : "90DNSに変更しました。再起動してください");
     else if (done == 0)
-        set_status(true, "変更できませんでした (0x%08lX)", (unsigned long)lastRc);
+        set_status(true, "%sで失敗 (0x%08lX)", failStep[0] ? failStep : "変更", (unsigned long)lastRc);
     else
-        set_status(true, "一部失敗しました (0x%08lX)", (unsigned long)lastRc);
+        set_status(true, "一部失敗: %s (0x%08lX)", failStep, (unsigned long)lastRc);
 }
 
 // ---- ブロック確認 ----
