@@ -40,11 +40,11 @@ GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 ROMFS		:=	romfs
 APP_TITLE	:=	機能無効化
-APP_DESCRIPTION	:=	eShop・更新のおしらせ等のシステム機能を無効化/有効化するアプリ
+APP_DESCRIPTION	:=	切り替え項目はありません(Luma+側で削除済み)
 APP_AUTHOR	:= 洋平
 ICON		:= meta/icon.png
 VERSION_MAJOR	:= 1
-VERSION_MINOR	:= 0
+VERSION_MINOR	:= 1
 VERSION_MICRO	:= 0
 #GFXBUILD	:=	$(ROMFS)/gfx
 
