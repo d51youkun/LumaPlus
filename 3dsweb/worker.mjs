@@ -149,7 +149,7 @@ recBtn.addEventListener("click",()=>{
 
 async function status(){
   try{const s=await(await fetch("/api/status")).json();
-    document.getElementById("st").textContent=s.online?"共有中("+s.frames+"フレーム)":"3DSで L+R+十字キー下 を押して共有を開始してください";
+    document.getElementById("st").textContent=s.online?"共有中("+s.frames+"フレーム)":"3DSで L+X+十字キー下 を押して共有を開始してください";
   }catch(e){document.getElementById("st").textContent="中継に接続できません";}
 }
 setInterval(status,2000);status();

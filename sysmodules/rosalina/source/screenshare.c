@@ -35,7 +35,7 @@
 #define SS_QUALITY   88
 #define SS_INTERVAL_MS 125
 #define SS_MAX_MS    (30 * 60 * 1000)
-#define SS_COMBO     (KEY_L | KEY_R | KEY_DDOWN)
+#define SS_COMBO     (KEY_L | KEY_X | KEY_DDOWN)
 #define SS_HOST      "3dsweb.by-youhei.workers.dev"
 #define SS_URL       "https://3dsweb.by-youhei.workers.dev/"
 
@@ -165,6 +165,25 @@ static void ssConvertRawFrame(u8 *rgb, const u8 *raw, const u32 format[2])
 
 // ---------- DNS (minimal A query; minisoc has no gethostbyname) ----------
 
+// Skip a DNS name (labels and/or a compression pointer). Returns the
+// offset just past the name, or n on truncation. The old inline code
+// stepped one byte too far after a compression pointer (the usual
+// answer form), so type/rdlen were misread and resolution always
+// failed -> no frames ever reached the relay.
+static int ssSkipDnsName(const u8 *resp, int n, int off)
+{
+    while (off < n)
+    {
+        u8 len = resp[off];
+        if (len == 0)
+            return off + 1;
+        if ((len & 0xC0) == 0xC0)
+            return off + 2 <= n ? off + 2 : n;
+        off += len + 1;
+    }
+    return n;
+}
+
 static u32 ssResolve(const char *host)
 {
     static const u32 resolvers[2] = { 0x01010101, 0x08080808 }; // 1.1.1.1, 8.8.8.8 (host order bytes)
@@ -215,16 +234,12 @@ static u32 ssResolve(const char *host)
                     int off = 12;
                     for (int i = 0; i < qd && off < n; i++)
                     {
-                        while (off < n && resp[off])
-                            off += (resp[off] & 0xC0) == 0xC0 ? 2 : resp[off] + 1;
-                        if (off < n && resp[off] == 0) off++;
+                        off = ssSkipDnsName(resp, n, off);
                         off += 4;
                     }
                     for (int i = 0; i < an && off + 10 <= n; i++)
                     {
-                        while (off < n && resp[off])
-                            off += (resp[off] & 0xC0) == 0xC0 ? 2 : resp[off] + 1;
-                        if (off < n && resp[off] == 0) off++;
+                        off = ssSkipDnsName(resp, n, off);
                         if (off + 10 > n) break;
                         int type = (resp[off] << 8) | resp[off + 1];
                         int rdlen = (resp[off + 8] << 8) | resp[off + 9];
@@ -286,7 +301,10 @@ static bool ssPostFrame(const u8 *jpg, u32 jpgSize)
     if (!ssRelayIp)
         ssRelayIp = ssResolve(SS_HOST);
     if (!ssRelayIp)
+    {
+        strcpy(ssStatus, "中継の名前解決に失敗(Wi-Fi/DNS確認)");
         return false;
+    }
     int sock = socSocket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0)
         return false;
@@ -368,7 +386,8 @@ static void ssThreadMain(void)
             else
             {
                 ssErrors++;
-                strcpy(ssStatus, "中継に接続できません(Wi-Fi確認)");
+                if (strncmp(ssStatus, "中継の名前解決", 21) != 0)
+                    strcpy(ssStatus, "中継に接続できません(Wi-Fi確認)");
                 svcSleepThread(1000 * 1000 * 1000LL);
             }
         }
@@ -485,6 +504,8 @@ void ScreenShare_Init(void)
         ssThreadStarted = true;
 }
 
+static void ssGrabIfDue(u64 now);
+
 void ScreenShare_Poll(u32 keysHeld)
 {
     if (!ssThreadStarted)
@@ -511,17 +532,25 @@ void ScreenShare_Poll(u32 keysHeld)
         strcpy(ssStatus, "30分経過で自動停止しました");
         return;
     }
-    if (now >= ssNextGrabMs && ssSlotState == 0)
-    {
-        ssNextGrabMs = now + SS_INTERVAL_MS;
-        SsKernelArgs args;
-        args.raw = ssRaw;
-        svcCustomBackdoor(ssKernelMain, &args);
-        ssSlotFormat[0] = args.format[0];
-        ssSlotFormat[1] = args.format[1];
-        ssSlotState = 1;
-        svcSignalEvent(ssWakeEvent);
-    }
+    ssGrabIfDue(now);
+}
+
+// Grab one frame if due. Also called from the info screen loop:
+// while the info screen is open the menu thread is blocked inside
+// ScreenShare_ShowInfo, so without this no frames were grabbed at
+// all until the user closed it with B (web page stayed blank).
+static void ssGrabIfDue(u64 now)
+{
+    if (!ssActive || now < ssNextGrabMs || ssSlotState != 0)
+        return;
+    ssNextGrabMs = now + SS_INTERVAL_MS;
+    SsKernelArgs args;
+    args.raw = ssRaw;
+    svcCustomBackdoor(ssKernelMain, &args);
+    ssSlotFormat[0] = args.format[0];
+    ssSlotFormat[1] = args.format[1];
+    ssSlotState = 1;
+    svcSignalEvent(ssWakeEvent);
 }
 
 // ---------- info screen ----------
@@ -552,6 +581,9 @@ static void ssDrawQr(const char *url)
 
 void ScreenShare_ShowInfo(void)
 {
+    // The start combo is L+X+down, so X may still be held on entry;
+    // only treat X as "stop" after it has been released once.
+    bool xReleased = false;
     while (!menuShouldExit)
     {
         Draw_Lock();
@@ -564,14 +596,17 @@ void ScreenShare_ShowInfo(void)
         y = Draw_DrawFormattedString(10, y + SPACING_Y * 2, COLOR_WHITE,
             "状態: %s\n送信フレーム: %lu", ssStatus,
             (unsigned long)ssFramesSent);
-        Draw_DrawString(10, 220, COLOR_WHITE, "B: 閉じる(共有は続く)  X: 停止");
+        Draw_DrawString(10, 220, COLOR_WHITE, "B: 閉じる(共有は続く)  X: 停止\n開始/停止: L+X+十字キー下");
         ssDrawQr(SS_URL);
         Draw_FlushFramebuffer();
         Draw_Unlock();
-        u32 pressed = waitInputWithTimeout(500);
+        u32 pressed = waitInputWithTimeout(50);
+        ssGrabIfDue(ssNowMs());
+        if (!(hidKeysHeld() & KEY_X))
+            xReleased = true;
         if (pressed & KEY_B)
             break;
-        if (pressed & KEY_X)
+        if (xReleased && (pressed & KEY_X))
         {
             if (ssActive)
                 ssStop();
