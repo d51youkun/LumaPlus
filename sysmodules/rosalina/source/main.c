@@ -39,6 +39,7 @@
 #include "menus/sysconfig.h"
 #include "menus/update_delete.h"
 #include "capture.h"
+#include "nim_stub.h"
 #include "input_redirection.h"
 #include "minisoc.h"
 #include "draw.h"
@@ -275,6 +276,7 @@ int main(void)
     MyThread *errDispThread = errDispCreateThread();
     bootdiagCreateThread();
     Capture_Init(); // Luma+: built-in screen recording
+    NimStub_Init(); // Luma+: dummy nim services when update block is ON
 
     if (R_FAILED(ServiceManager_Run(services, notifications, NULL)))
         svcBreak(USERBREAK_PANIC);
