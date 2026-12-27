@@ -217,17 +217,6 @@ static Result launchTitleImpl(Handle *debug, ProcessData **outProcessData, const
         *debug = 0;
     }
 
-    if (isEShopLaunchPrevented(programInfo->programId)) {
-        return ESHOP_BLOCKED_RESULT;
-    }
-
-    // Luma+: nim never starts (update-notification block). Report
-    // success like the ErrDisp case below so the caller does not
-    // retry or fail the boot sequence.
-    if (isUpdateNotifyLaunchPrevented(programInfo->programId)) {
-        return 0;
-    }
-
     if (isTitleLaunchPrevented(programInfo->programId)) {
         return 0;
     }
@@ -376,17 +365,6 @@ Result LaunchTitle(u32 *outPid, const FS_ProgramInfo *programInfo, u32 launchFla
 
     // Luma+: synchronous check, before the already-running shortcut and
     // before async dispatch, so the caller actually receives the error.
-    if (isEShopLaunchPrevented(programInfo->programId)) {
-        return ESHOP_BLOCKED_RESULT;
-    }
-
-    if (isUpdateNotifyLaunchPrevented(programInfo->programId)) {
-        if (outPid != NULL) {
-            *outPid = 0;
-        }
-        return 0;
-    }
-
     u32 tidh = (u32)(programInfo->programId >> 32);
     u32 tidl = (u32)programInfo->programId;
     u32 coreVer = OS_KernelConfig->kernel_syscore_ver;
@@ -450,16 +428,6 @@ Result LaunchTitleUpdate(const FS_ProgramInfo *programInfo, const FS_ProgramInfo
     if (g_manager.preparingForReboot) {
         ProcessList_Unlock(&g_manager.processList);
         return 0xC8A05801;
-    }
-
-    if (isEShopLaunchPrevented(programInfo->programId)) {
-        ProcessList_Unlock(&g_manager.processList);
-        return ESHOP_BLOCKED_RESULT;
-    }
-
-    if (isUpdateNotifyLaunchPrevented(programInfo->programId)) {
-        ProcessList_Unlock(&g_manager.processList);
-        return 0;
     }
 
     if (g_manager.runningApplicationData != NULL) {
