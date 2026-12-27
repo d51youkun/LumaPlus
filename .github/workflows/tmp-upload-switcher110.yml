@@ -1,0 +1,14 @@
+name: tmp-upload-switcher110
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload lumaswitcher-v1.1.0 tmp-upload-switcher110/LumaSwitcher.cia tmp-upload-switcher110/LumaSwitcher.3dsx tmp-upload-switcher110/LumaSwitcher-sample-1.1.0.zip --clobber
+          gh release upload cheatstore-v1.3.1 tmp-upload-switcher110/InjectPack-1.3.1.zip tmp-upload-switcher110/LumaPlus-Restore.gm9 --clobber
