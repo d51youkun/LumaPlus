@@ -252,6 +252,7 @@ static size_t LumaConfig_SaveLumaIniConfigToStr(char *out, const CfgData *cfg)
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
         0, // hide_health_and_safety removed in 1.5.6
+        (int)CONFIG(BLOCKUPDATENOTIFY),
         (int)CONFIG(ENABLECAPTURE), (int)CONFIG(ENABLESCREENFILTER)
     );
 
