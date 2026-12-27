@@ -15,7 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define APP_VERSION "1.0.0"
+#define APP_VERSION "1.0.1"
 #define OWN_TID 0x000400000F808000ULL
 #define MAX_PENDING 128
 #define MAX_TITLES 1024
@@ -33,10 +33,21 @@ static u32 updateNum = 0;
 
 static bool amOk = false;
 static char statusLine[512] = "";
-static int mode = 0; // 0: メニュー 1: 待機データ 2: ゲーム更新 3: 確認
+static int mode = 4; // 0: メニュー 1: 待機データ 2: ゲーム更新 3: 確認 4: 処理中
 static int sel = 0, scroll = 0;
 static int confirmKind = 0; // 0: 待機全部 1: ゲーム更新1件 2: 自分を削除
 static char confirmMsg[512] = "";
+// AM呼び出しはUIスレッドで同期実行すると画面が固まって見える(実機報告)。
+// 削除・一覧取得は全てワーカーで実行し、UIは進捗を描き続ける。
+static Thread workerThread = NULL;
+static volatile int jobKind = -1; // 0:一覧 1:待機全部 2:ゲーム更新1件 3:自分を削除
+static volatile bool jobDone = false;
+static volatile u32 jobCur = 0, jobTotal = 0;
+static u64 jobTarget = 0;
+static Result jobErr = 0;
+static u32 jobOk = 0;
+static int jobNextMode = 0;
+static unsigned frameCount = 0;
 
 static C3D_RenderTarget *top, *bottom;
 static C2D_Font font;
@@ -100,38 +111,76 @@ static void refresh_lists(void) {
 
 static bool quitApp = false;
 
-static void do_confirm(void) {
-    if (!amOk) { set_status("AMを開けていません"); mode = 0; return; }
-    if (confirmKind == 0) {
-        u32 ok = 0; Result lastErr = 0;
-        for (u32 i = 0; i < pendingNum; i++) {
+static void worker_main(void *arg) {
+    (void)arg;
+    jobOk = 0; jobErr = 0; jobCur = 0;
+    if (!amOk) { jobErr = -1; }
+    else if (jobKind == 0) {
+        refresh_lists();
+    } else if (jobKind == 1) {
+        u32 total = pendingNum;
+        jobTotal = total;
+        // 1件ずつ消して進捗を更新。AMが1件で長く止まってもUIは生きている。
+        for (u32 i = 0; i < total; i++) {
+            jobCur = i;
             Result r = AM_DeletePendingTitle(MEDIATYPE_NAND, pendingIds[i]);
-            if (R_SUCCEEDED(r)) ok++; else lastErr = r;
+            if (R_SUCCEEDED(r)) jobOk++; else jobErr = r;
+            jobCur = i + 1;
+            svcSleepThread(10 * 1000 * 1000LL); // 10ms譲る
         }
-        if (ok == pendingNum)
-            set_status("待機データを%lu件消しました。再起動してください", ok);
-        else
-            set_status("%lu / %lu件消しました。失敗 0x%08lx", ok, pendingNum, lastErr);
         refresh_lists();
-        mode = 0;
-    } else if (confirmKind == 1) {
-        Result r = AM_DeleteUserTitle(MEDIATYPE_SD, updateIds[sel]);
-        if (R_SUCCEEDED(r)) set_status("ゲーム更新データを消しました。再起動してください");
-        else set_status("失敗しました (0x%08lx)", r);
+    } else if (jobKind == 2) {
+        jobTotal = 1;
+        Result r = AM_DeleteUserTitle(MEDIATYPE_SD, jobTarget);
+        if (R_SUCCEEDED(r)) jobOk = 1; else jobErr = r;
+        jobCur = 1;
         refresh_lists();
-        if (sel >= (int)updateNum && sel > 0) sel--;
-        mode = updateNum > 0 ? 2 : 0;
-    } else {
-        // 自分を削除 (使い捨て)。実行中タイトルの削除はAMが拒否する場合がある。
+    } else if (jobKind == 3) {
+        jobTotal = 1;
         Result r = AM_DeleteUserTitle(MEDIATYPE_SD, OWN_TID);
-        if (R_SUCCEEDED(r)) {
-            set_status("このアプリを削除しました。終了します");
-            quitApp = true;
-        } else {
-            set_status("自分を削除できませんでした (0x%08lx)。HOMEのデータ管理から消してください", r);
-        }
-        mode = 0;
+        if (R_SUCCEEDED(r)) jobOk = 1; else jobErr = r;
+        jobCur = 1;
     }
+    jobDone = true;
+}
+
+static void start_job(int kind, int nextMode) {
+    jobKind = kind;
+    jobNextMode = nextMode;
+    jobDone = false;
+    jobCur = 0;
+    jobTotal = (kind == 1) ? pendingNum : 1;
+    mode = 4;
+    // メインより低い優先度で、UI描画を止めない
+    workerThread = threadCreate(worker_main, NULL, 64 * 1024, 0x38, -2, false);
+    if (!workerThread) { // 作れなければ同期実行にフォールバック
+        worker_main(NULL);
+    }
+}
+
+static void finish_job(void) {
+    if (workerThread) { threadJoin(workerThread, U64_MAX); threadFree(workerThread); workerThread = NULL; }
+    if (jobKind == 1) {
+        if (!amOk) set_status("AMを開けていません");
+        else if (jobErr == 0) set_status("待機データを%lu件消しました。再起動してください", jobOk);
+        else set_status("%lu件消しました。失敗 0x%08lx", jobOk, jobErr);
+    } else if (jobKind == 2) {
+        if (jobOk) set_status("ゲーム更新データを消しました。再起動してください");
+        else set_status("失敗しました (0x%08lx)", jobErr);
+        if (sel >= (int)updateNum && sel > 0) sel--;
+        jobNextMode = updateNum > 0 ? 2 : 0;
+    } else if (jobKind == 3) {
+        if (jobOk) { set_status("このアプリを削除しました。終了します"); quitApp = true; }
+        else set_status("自分を削除できませんでした (0x%08lx)。HOMEのデータ管理から消してください", jobErr);
+    }
+    mode = jobNextMode;
+    jobKind = -1;
+}
+
+static void do_confirm(void) {
+    if (confirmKind == 0) start_job(1, 0);
+    else if (confirmKind == 1) { jobTarget = updateIds[sel]; start_job(2, 2); }
+    else start_job(3, 0);
 }
 
 static void draw(void) {
@@ -143,7 +192,23 @@ static void draw(void) {
     draw_text(330, 10, 0.45f, COL_GRAY, "v" APP_VERSION);
 
     char buf[512];
-    if (mode == 3) {
+    if (mode == 4) {
+        const char *what = jobKind == 1 ? "待機データを消しています" :
+                           jobKind == 2 ? "ゲーム更新データを消しています" :
+                           jobKind == 3 ? "このアプリを削除しています" : "一覧を取得しています";
+        draw_text(12, 60, 0.6f, COL_YELLOW, what);
+        char dots[8] = "";
+        for (unsigned i = 0; i < (frameCount / 15) % 4; i++) strcat(dots, ".");
+        draw_text(12, 92, 0.55f, COL_TEXT, dots[0] ? dots : " ");
+        if (jobTotal > 0) {
+            snprintf(buf, sizeof(buf), "%lu / %lu件", jobCur, jobTotal);
+            draw_text(12, 124, 0.55f, COL_TEXT, buf);
+            float w = 376.0f * (jobTotal ? (float)jobCur / jobTotal : 0);
+            C2D_DrawRectSolid(12, 156, 0, 376, 14, COL_HEAD);
+            if (w > 0) C2D_DrawRectSolid(12, 156, 0, w, 14, COL_ACCENT);
+        }
+        draw_text(12, 190, 0.5f, COL_GRAY, "終わるまで電源を切らないでください。");
+    } else if (mode == 3) {
         draw_text(12, 48, 0.55f, COL_YELLOW, "本当に消しますか？");
         draw_text(12, 78, 0.5f, COL_TEXT, confirmMsg);
         draw_text(12, 150, 0.5f, COL_GRAY, "消すと元に戻せません。");
@@ -215,14 +280,17 @@ int main(void) {
 
     amOk = R_SUCCEEDED(amInit());
     if (!amOk) set_status("AMを開けませんでした");
-    refresh_lists();
+    start_job(0, 0);
 
     while (aptMainLoop() && !quitApp) {
         hidScanInput();
         u32 down = hidKeysDown();
         u32 repeat = hidKeysDownRepeat();
 
-        if (mode == 3) {
+        frameCount++;
+        if (mode == 4) {
+            if (jobDone) finish_job();
+        } else if (mode == 3) {
             if (down & KEY_A) do_confirm();
             else if (down & KEY_B) { mode = confirmKind == 1 ? 2 : (confirmKind == 0 ? 1 : 0); }
         } else if (mode == 1) {
@@ -251,16 +319,16 @@ int main(void) {
             if ((repeat & KEY_DOWN) && sel < 1) sel++;
             if ((repeat & KEY_UP) && sel > 0) sel--;
             if (down & KEY_A) {
-                refresh_lists();
-                if (sel == 0) mode = 1;
-                else { mode = 2; sel = 0; scroll = 0; }
+                int target = sel == 0 ? 1 : 2;
+                if (target == 2) { sel = 0; scroll = 0; }
+                start_job(0, target);
             }
             if (down & KEY_X) {
                 confirmKind = 2;
                 snprintf(confirmMsg, sizeof(confirmMsg), "このアプリ自体を削除します。");
                 mode = 3;
             }
-            if (down & KEY_Y) { refresh_lists(); set_status("一覧を更新しました"); }
+            if (down & KEY_Y) { set_status("一覧を更新しました"); start_job(0, 0); }
         }
         draw();
     }
