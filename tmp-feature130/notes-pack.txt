@@ -1,0 +1,1 @@
+機能無効化をニンテンドー3DSサウンド（日本版 0004001000020500）へ注入。チートストア→ダウンロードプレイ、日本語FBI→思い出記録帳、Luma Switcher→eShopは維持。バックアップ+復元（Restore Sound）付き、書き込み後ハッシュ照合、冒頭にv1.3.0表示。実機未確認。FTP上書き: gm9/scripts 2本 + gm9/inject の .app 4本（backupは触らない）。手順: Inject FeatureDisable Sound Only → 再起動 → HOMEの3DSサウンドアイコンから起動確認。
