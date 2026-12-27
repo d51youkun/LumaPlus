@@ -669,6 +669,7 @@ static size_t saveLumaIniConfigToStr(char *out)
         (int)CONFIG(PATCHUNITINFO), (int)CONFIG(ENABLEDSIEXTFILTER),
         (int)CONFIG(DISABLEARM11EXCHANDLERS), (int)CONFIG(ENABLESAFEFIRMROSALINA),
         0, // hide_health_and_safety removed in 1.5.6
+        (int)CONFIG(BLOCKUPDATENOTIFY),
         (int)CONFIG(ENABLECAPTURE), (int)CONFIG(ENABLESCREENFILTER)
     );
 
@@ -1082,6 +1083,14 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "起動時の固まり・白飛びを\n"
                                                  "なくなります。",
 
+                                                 "ソフト更新のおしらせを\n"
+                                                 "受け取らなくなります。\n"
+                                                 "既定はオフです(保険用)。\n\n"
+                                                 "オンの間はeショップの\n"
+                                                 "ダウンロードもできません。\n"
+                                                 "オフにして再起動すれば\n"
+                                                 "元に戻ります.",
+
                                                 // Should always be the last 2 entries
                                                 "チェインローダーの\n"
                                                 "メニューを開きます。",
@@ -1132,6 +1141,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true, .bit = SHOWGBABOOT },
         { .visible = true, .bit = ENABLECAPTURE },
         { .visible = true, .bit = ENABLESCREENFILTER },
+        { .visible = true, .bit = BLOCKUPDATENOTIFY },
         { .visible = true, .bit = -1 },
         { .visible = true, .bit = -1 },
     };
