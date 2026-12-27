@@ -983,7 +983,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) アプリのスレッドをコア2へ振り分け",
                                                "( ) 本体設定にNAND名を表示",
                                                "( ) GBA起動画面を表示",
-                                               "( ) eショップを無効化 (eShop / mint)",
                                                "( ) 「安全に使用するために」を非表示",
                                                "( ) 本体更新の待機データを自動で消す",
                                                "( ) ソフト更新のおしらせを受け取らない",
@@ -1067,15 +1066,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "GBAゲーム起動時に\n"
                                                  "GBAの起動画面を表示します。",
 
-                                                 "eショップ本体とmint\n"
-                                                 "アプレットの起動を止め、\n"
-                                                 "HOMEのアイコンも非表示に\n"
-                                                 "します(全リージョン)。\n\n"
-                                                 "ゲーム内のショップやDLC\n"
-                                                 "購入画面も止まります。\n"
-                                                 "再起動後に反映されます。\n"
-                                                 "オフに戻して再起動すると\n"
-                                                 "元に戻ります。",
 
                                                  "「安全に使用するために」の\n"
                                                  "アイコンをHOMEから非表示\n"
@@ -1095,15 +1085,15 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "なります。ゲーム本体や\n"
                                                  "セーブは消しません。",
 
-                                                 "更新チェックをするnimを\n"
-                                                 "起動させず、更新サーバーや\n"
-                                                 "eショップへそもそも接続\n"
-                                                 "させません。\n\n"
-                                                 "ソフト更新のおしらせ自体が\n"
-                                                 "来なくなります。eショップ\n"
-                                                 "からのダウンロードや本体\n"
-                                                 "更新もできなくなります。\n"
-                                                 "再起動後に反映されます。",
+                                                 "本体更新の待機データを\n"
+                                                 "こまめに消して、ソフト\n"
+                                                 "更新のおしらせが出ない\n"
+                                                 "ようにします。\n"
+                                                 "\n"
+                                                 "nim自体は止めません\n"
+                                                 "(止めると起動が固まる\n"
+                                                 "ため)。eショップの\n"
+                                                 "ダウンロードも使えます。",
 
                                                  "L+十字キー下+STARTで画面\n"
                                                  "録画の開始/停止ができます。\n\n"
@@ -1169,7 +1159,6 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = ISN3DS, .bit = REDIRECTAPPTHREADS },
         { .visible = true, .bit = PATCHVERSTRING },
         { .visible = true, .bit = SHOWGBABOOT },
-        { .visible = true, .bit = DISABLEESHOP },
         { .visible = true, .bit = HIDEHEALTHANDSAFETY },
         { .visible = true, .bit = AUTODELETEUPDATE },
         { .visible = true, .bit = BLOCKUPDATENOTIFY },
