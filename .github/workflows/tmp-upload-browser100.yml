@@ -1,0 +1,14 @@
+name: tmp-upload-browser100
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create browser-v1.0.0 tmp-browser100/LumaBrowser.cia tmp-browser100/LumaBrowser.3dsx --title "Webブラウザ v1.0.0 (広告ブロック内蔵)" --notes-file tmp-browser100/notes.md
