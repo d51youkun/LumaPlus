@@ -46,7 +46,7 @@ static bool findLatestVideo(void)
                 name[i] = entry.name[i] < 0x80 ? (char)entry.name[i] : '?';
             name[i] = 0;
             u32 len = strlen(name);
-            if (len < 9 || strncmp(name, "rec_", 4) != 0 || strcmp(name + len - 4, ".avi") != 0)
+            if (len < 9 || strncmp(name, "rec_", 4) != 0 || (strcmp(name + len - 4, ".mov") != 0 && strcmp(name + len - 4, ".avi") != 0))
                 continue;
             if (strcmp(name, latestName) > 0)
             {
@@ -151,7 +151,9 @@ static void serveClient(int fd, const char *token, const char *url)
         sendAll(fd, r, strlen(r));
         return;
     }
-    if (strncmp(path, "/video.avi", 10) != 0)
+    const char *ext = latestName + strlen(latestName) - 4;
+    bool isMov = strcmp(ext, ".mov") == 0;
+    if (strncmp(path, "/video.", 7) != 0)
     {
         char body[1024];
         int blen = sprintf(body,
@@ -159,11 +161,11 @@ static void serveClient(int fd, const char *token, const char *url)
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>録画を保存</title></head><body style=\"font-family:sans-serif;text-align:center\">"
             "<h1>録画をスマホへ送る</h1><p>%s<br>%lu KB</p>"
-            "<p><a href=\"/video.avi?t=%s\" download=\"%s\" "
+            "<p><a href=\"/video%s?t=%s\" download=\"%s\" "
             "style=\"font-size:24px\">動画を保存する</a></p>"
-            "<p>AVI形式です。再生できない場合はVLCなどで開いてください。</p>"
+            "<p>MOV形式です。そのまま保存して再生できます。</p>"
             "</body></html>",
-            latestName, (unsigned long)(latestSize / 1024), token, latestName);
+            latestName, (unsigned long)(latestSize / 1024), ext, token, latestName);
         char hdr[256];
         int hlen = sprintf(hdr,
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
@@ -189,9 +191,11 @@ static void serveClient(int fd, const char *token, const char *url)
     IFile_GetSize(&file, &size);
     char hdr[384];
     int hlen = sprintf(hdr,
-        "HTTP/1.1 200 OK\r\nContent-Type: video/x-msvideo\r\n"
+        "HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
         "Content-Length: %llu\r\nContent-Disposition: attachment; filename=\"%s\"\r\n"
-        "Connection: close\r\n\r\n", (unsigned long long)size, latestName);
+        "Connection: close\r\n\r\n",
+        isMov ? "video/quicktime" : "video/x-msvideo",
+        (unsigned long long)size, latestName);
     if (!sendAll(fd, hdr, hlen) || headOnly)
     {
         IFile_Close(&file);
