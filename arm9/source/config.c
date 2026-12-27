@@ -989,6 +989,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) GBA起動画面を表示",
                                                "( ) 画面録画を有効化",
                                                "( ) 画面フィルターを有効化",
+                                               "( ) ソフト更新のおしらせを受け取らない",
 
                                                // Should always be the last 2 entries
                                                "チェインローダーを起動",
@@ -1073,7 +1074,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "フォルダに保存されます。\n"
                                                  "録画中は上画面右上に小さい\n"
                                                  "赤マークが出ます(動画には\n"
-                                                 "入りません)。音声なし。",
+                                                 "入りません)。音声入り。",
 
                                                  "画面フィルター(色温度・\n"
                                                  "ガンマ)を起動時に適用\n"
@@ -1145,6 +1146,16 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true, .bit = -1 },
         { .visible = true, .bit = -1 },
     };
+
+    // Luma+: item texts, bits and descriptions must stay in lockstep;
+    // a missing entry shifts every description below it.
+    _Static_assert(sizeof(singleOptionsText) / sizeof(singleOptionsText[0]) ==
+                   sizeof(singleOptions) / sizeof(singleOptions[0]),
+                   "singleOptionsText / singleOptions count mismatch");
+    _Static_assert(sizeof(optionsDescription) / sizeof(optionsDescription[0]) ==
+                   sizeof(multiOptionsText) / sizeof(multiOptionsText[0]) +
+                   sizeof(singleOptions) / sizeof(singleOptions[0]),
+                   "optionsDescription count mismatch");
 
     //Calculate the amount of the various kinds of options and pre-select the first single one
     u32 multiOptionsAmount = sizeof(multiOptions) / sizeof(struct multiOption),
