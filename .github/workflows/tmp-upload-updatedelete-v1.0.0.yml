@@ -1,0 +1,14 @@
+name: tmp-upload-updatedelete-v1.0.0.yml
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "updatedelete-v1.0.0" tmp-upload/updatedelete-v1.0.0/UpdateDelete.cia tmp-upload/updatedelete-v1.0.0/UpdateDelete.3dsx --title "本体更新を消す v1.0.0" --notes-file tmp-upload/updatedelete-v1.0.0/notes.txt
