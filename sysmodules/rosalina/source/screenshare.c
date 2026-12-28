@@ -66,6 +66,7 @@ static u64 ssNextGrabMs = 0;
 static bool ssComboWasHeld = false;
 static u32 ssComboHeldSince = 0;
 static u32 ssRelayIp = 0; // network byte order, 0 = unresolved
+static int ssConsecFails = 0;
 
 // DSP final-mix audio (same source as screen recording):
 // 160 stereo samples per 4.889 ms tick at 32728 Hz in shared
@@ -249,7 +250,7 @@ static int ssSkipDnsName(const u8 *resp, int n, int off)
 
 static u32 ssResolve(const char *host)
 {
-    static const u32 resolvers[2] = { 0x01010101, 0x08080808 }; // 1.1.1.1, 8.8.8.8 (host order bytes)
+    static const u32 resolvers[3] = { 0x01010101, 0x08080808, 0x09090909 }; // 1.1.1.1, 8.8.8.8, 9.9.9.9
     u8 query[512];
     int qlen = 0;
     u16 id = (u16)(svcGetSystemTick() & 0xFFFF);
@@ -272,7 +273,7 @@ static u32 ssResolve(const char *host)
     query[qlen++] = 0; query[qlen++] = 1; // A
     query[qlen++] = 0; query[qlen++] = 1; // IN
 
-    for (int r = 0; r < 2; r++)
+    for (int r = 0; r < 6; r++)
     {
         int sock = socSocket(AF_INET, SOCK_DGRAM, 0);
         if (sock < 0)
@@ -281,12 +282,12 @@ static u32 ssResolve(const char *host)
         memset(&addr, 0, sizeof(addr));
         addr.sin_family = AF_INET;
         addr.sin_port = htons(53);
-        addr.sin_addr.s_addr = htonl(resolvers[r]);
+        addr.sin_addr.s_addr = htonl(resolvers[r % 3]);
         u32 result = 0;
         if (socSendto(sock, query, qlen, 0, (struct sockaddr *)&addr, sizeof(addr)) == qlen)
         {
             struct pollfd pfd = { .fd = sock, .events = POLLIN };
-            if (socPoll(&pfd, 1, 3000) > 0 && (pfd.revents & POLLIN))
+            if (socPoll(&pfd, 1, 2000) > 0 && (pfd.revents & POLLIN))
             {
                 u8 resp[512];
                 int n = socRecvfrom(sock, resp, sizeof(resp), 0, NULL, 0);
@@ -383,10 +384,10 @@ static bool ssPostFrame(const u8 *jpg, u32 jpgSize)
         // Drain audio collected since the last frame (cap ~0.5 s;
         // older audio is dropped rather than building up delay).
         u32 avail = ssAudioWrite - ssAudioRead;
-        if (avail > 16384)
+        if (avail > 8192)
         {
-            ssAudioRead += avail - 16384;
-            avail = 16384;
+            ssAudioRead += avail - 8192;
+            avail = 8192;
         }
         u32 audioBytes = avail * 4;
         char hdr[320];
@@ -416,7 +417,7 @@ static bool ssPostFrame(const u8 *jpg, u32 jpgSize)
             while (total < (int)sizeof(resp) - 1)
             {
                 struct pollfd pfd = { .fd = sock, .events = POLLIN };
-                if (socPoll(&pfd, 1, 3000) <= 0)
+                if (socPoll(&pfd, 1, 1500) <= 0)
                     break;
                 ssize_t n = socRecv(sock, resp + total, sizeof(resp) - 1 - total, 0);
                 if (n <= 0)
@@ -441,8 +442,13 @@ static bool ssPostFrame(const u8 *jpg, u32 jpgSize)
         }
     }
     socClose(sock);
-    if (!ok)
-        ssRelayIp = 0; // re-resolve next time (IP may have rotated)
+    if (!ok && ++ssConsecFails >= 5)
+    {
+        ssRelayIp = 0; // re-resolve after repeated failures
+        ssConsecFails = 0;
+    }
+    if (ok)
+        ssConsecFails = 0;
     return ok;
 }
 
@@ -719,8 +725,8 @@ void ScreenShare_ShowInfo(void)
         y = Draw_DrawString(10, y + SPACING_Y * 2, COLOR_WHITE,
             "パスワードはありません。\nJoy-Con・キーボード・\nタッチで操作できます。");
         y = Draw_DrawFormattedString(10, y + SPACING_Y * 2, COLOR_WHITE,
-            "状態: %s\n送信フレーム: %lu", ssStatus,
-            (unsigned long)ssFramesSent);
+            "状態: %s\n送信フレーム: %lu 失敗: %lu", ssStatus,
+            (unsigned long)ssFramesSent, (unsigned long)ssErrors);
         Draw_DrawString(10, 220, COLOR_WHITE, "B: 閉じる(共有は続く)  X: 停止\n開始/停止: L+X+十字キー下");
         ssDrawQr(SS_URL);
         Draw_FlushFramebuffer();
