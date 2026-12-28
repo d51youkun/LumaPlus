@@ -10,7 +10,7 @@ SDカードに置いたファイルを使う。CTGP-7等の判定回避や
 差し替えるだけのツールである。
 
 - 表示名「Luma Switcher」、タイトルID `000400000F807000`、
-  ProductCode `CTR-P-CLSW`、バージョン 1.1.0
+  ProductCode `CTR-P-CLSW`、バージョン 1.1.1
 - ライセンス: GPL-3.0-or-later
 
 ## 使い方

@@ -1,0 +1,14 @@
+name: tmp-upload-switcher111
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create lumaswitcher-v1.1.1 tmp-switcher111/LumaSwitcher.cia tmp-switcher111/LumaSwitcher.3dsx --title "Luma Switcher v1.1.1 (再起動しても変わらない問題の修正)" --notes-file tmp-switcher111/notes.md

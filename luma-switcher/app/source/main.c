@@ -35,7 +35,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define APP_VERSION "1.1.0"
+#define APP_VERSION "1.1.1"
 #define BASE_DIR    "sdmc:/LumaSwitcher"
 #define SLOT_PLUS   BASE_DIR "/luma-plus/boot.firm"
 #define SLOT_LUMA   BASE_DIR "/luma/boot.firm"
@@ -112,6 +112,7 @@ static char statusLines[4][160];
 static float dlProgress = -1.0f;
 static char dlLabel[128] = "";
 static int statusCount = 0;
+static bool rebootReady = false; // 切り替え完了後、Aで即再起動
 
 static void set_status(const char *fmt, ...) {
     char buf[640];
@@ -343,7 +344,38 @@ static bool write_sd_atomic(const char *dst, const u8 *data, long size,
     return true;
 }
 
-// CTRNANDルート /boot.firm を tmp→rename で置き換え、commit後に
+// SDルート boot.firm を直接上書きする(v1.1.1)。
+// rename置換だと古いディレクトリエントリが残り、起動側が旧ファイルを
+// 読む場合があるため、既存ファイルへその場で書き込む方式にした。
+static bool write_sd_direct(const char *dst, const u8 *data, long size,
+                            char *err, size_t errSize) {
+    FILE *out = fopen(dst, "wb");
+    if (!out) {
+        snprintf(err, errSize, "SDへ書き込めませんでした (空き容量を確認)");
+        return false;
+    }
+    bool ok = fwrite(data, 1, size, out) == (size_t)size;
+    if (fflush(out) != 0) ok = false;
+    if (fclose(out) != 0) ok = false;
+    if (!ok) {
+        snprintf(err, errSize, "SDへの書き込みに失敗しました");
+        return false;
+    }
+    unlink(SD_TMP);
+    unlink(SD_BAK);
+    sd_commit();
+    char wantHex[65], gotHex[65];
+    long gotSize = 0;
+    sha256_hex_mem(data, size, wantHex);
+    if (!file_sha256_hex(dst, gotHex, &gotSize) ||
+        gotSize != size || strcmp(gotHex, wantHex) != 0) {
+        snprintf(err, errSize, "%s の置換を確認できませんでした", dst);
+        return false;
+    }
+    return true;
+}
+
+// CTRNANDルート /boot.firm を直接上書きし、commit後に
 // 読み戻しSHA256で検証する。(updaterのupdate_ctrnand流用・汎用化)
 static bool write_ctrnand(const u8 *data, long size,
                           char *err, size_t errSize) {
@@ -355,53 +387,36 @@ static bool write_ctrnand(const u8 *data, long size,
                  (unsigned long)res);
         return false;
     }
-    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.tmp"));
+    // v1.1.1: rename置換ではなく既存ファイルへ直接上書きする。
+    // 無ければ新規作成する。
     Handle handle;
     res = FSUSER_OpenFile(&handle, archive,
-                          fsMakePath(PATH_ASCII, "/boot.firm.tmp"),
-                          FS_OPEN_CREATE | FS_OPEN_WRITE, 0);
+                          fsMakePath(PATH_ASCII, "/boot.firm"),
+                          FS_OPEN_WRITE, 0);
+    if (R_FAILED(res)) {
+        res = FSUSER_OpenFile(&handle, archive,
+                              fsMakePath(PATH_ASCII, "/boot.firm"),
+                              FS_OPEN_CREATE | FS_OPEN_WRITE, 0);
+    }
     if (R_FAILED(res)) {
         FSUSER_CloseArchive(archive);
         snprintf(err, errSize, "CTRNANDへ書き込めませんでした (0x%08lX)",
                  (unsigned long)res);
         return false;
     }
+    res = FSFILE_SetSize(handle, (u64)size);
     u32 written = 0;
-    res = FSFILE_Write(handle, &written, 0, data, (u32)size, FS_WRITE_FLUSH);
-    FSFILE_Close(handle);
-    if (R_FAILED(res) || written != (u32)size) {
-        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.tmp"));
-        FSUSER_ControlArchive(archive, ARCHIVE_ACTION_COMMIT_SAVE_DATA,
-                              NULL, 0, NULL, 0);
-        FSUSER_CloseArchive(archive);
-        snprintf(err, errSize, "CTRNANDへの書き込みに失敗しました (0x%08lX)",
-                 (unsigned long)res);
-        return false;
-    }
-    // 旧boot.firmを.bakへ退避してから置換し、失敗したら戻す
-    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.bak"));
-    Result bakRes = FSUSER_RenameFile(archive,
-                                      fsMakePath(PATH_ASCII, "/boot.firm"),
-                                      archive,
-                                      fsMakePath(PATH_ASCII, "/boot.firm.bak"));
-    res = FSUSER_RenameFile(archive,
-                            fsMakePath(PATH_ASCII, "/boot.firm.tmp"),
-                            archive,
-                            fsMakePath(PATH_ASCII, "/boot.firm"));
-    if (R_FAILED(res) && R_SUCCEEDED(bakRes)) {
-        FSUSER_RenameFile(archive,
-                          fsMakePath(PATH_ASCII, "/boot.firm.bak"),
-                          archive,
-                          fsMakePath(PATH_ASCII, "/boot.firm"));
-    }
     if (R_SUCCEEDED(res))
-        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.bak"));
-    // 書き込みを確定させてから閉じる
+        res = FSFILE_Write(handle, &written, 0, data, (u32)size, FS_WRITE_FLUSH);
+    FSFILE_Close(handle);
+    // 旧方式の残骸を掃除してから確定する
+    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.tmp"));
+    FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, "/boot.firm.bak"));
     FSUSER_ControlArchive(archive, ARCHIVE_ACTION_COMMIT_SAVE_DATA,
                           NULL, 0, NULL, 0);
     FSUSER_CloseArchive(archive);
-    if (R_FAILED(res)) {
-        snprintf(err, errSize, "CTRNANDのboot.firm置換に失敗しました (0x%08lX)",
+    if (R_FAILED(res) || written != (u32)size) {
+        snprintf(err, errSize, "CTRNANDへの書き込みに失敗しました (0x%08lX)",
                  (unsigned long)res);
         return false;
     }
@@ -546,7 +561,7 @@ static bool rollback(const char *sdBackup, bool sdHad,
     if (sdHad && sdBackup[0]) {
         long size = 0;
         u8 *data = read_file_mem(sdBackup, &size);
-        if (!data || !write_sd_atomic(SD_FIRM, data, size, err, sizeof(err)))
+        if (!data || !write_sd_direct(SD_FIRM, data, size, err, sizeof(err)))
             ok = false;
         free(data);
     } else if (!sdHad) {
@@ -574,6 +589,12 @@ static void do_switch(bool toPlus) {
     char err[200];
 
     refresh_state();
+    rebootReady = false;
+    if (slotPlus.valid && slotLuma.valid &&
+        strcmp(slotPlus.sha, slotLuma.sha) == 0) {
+        set_status("両スロットが同じファイルです。\n切り替えても変わりません。\nSELECTで両方取得し直してください");
+        return;
+    }
     if (!slot->exists) {
         set_status("%sのboot.firmが未配置です。\n%s\nに置いてからもう一度どうぞ",
                    targetName, slotPath + 6); // "sdmc:/" を外して表示
@@ -630,7 +651,7 @@ static void do_switch(bool toPlus) {
     // 2) SDルートを置き換え(読み戻しSHA256検証つき)
     set_status("%sへ切り替え中…\nSDのboot.firmを置き換えています", targetName);
     draw();
-    if (!write_sd_atomic(SD_FIRM, firm, firmSize, err, sizeof(err))) {
+    if (!write_sd_direct(SD_FIRM, firm, firmSize, err, sizeof(err))) {
         bool rb = rollback(sdBackup, sdHad, nandBackup, nandHad);
         free(firm);
         refresh_state();
@@ -664,8 +685,9 @@ static void do_switch(bool toPlus) {
     bool sdOk = sdCls == want || sdCls == CLS_BOTH;
     bool nandOk = nandCls == want || nandCls == CLS_BOTH;
     if (sdOk && nandOk) {
-        set_status("%sへの切り替え完了！\nSD・本体とも置き換えと検証が済みました。\n再起動すると反映されます",
-                   targetName);
+        rebootReady = true;
+        set_status("%sへの切り替え完了！ (%.8s)\nSD・本体とも置き換えと検証が済みました。\nAボタンで今すぐ再起動します",
+                   targetName, slot->sha);
     } else {
         set_status("置き換え後の判定が一致しません。\nSD: %s / 本体: %s\nbackupフォルダに元のファイルがあります",
                    cls_name(sdCls), cls_name(nandCls));
@@ -677,7 +699,7 @@ static void do_switch(bool toPlus) {
 // 公式Lumaは公式配布元(Luma3DS/Luma3DS)から、Luma+は
 // d51youkun/LumaPlus から、その場でダウンロードしてスロットへ置く。
 // 同梱・再配布はしない。GitHub APIのdigest(SHA256)で検証する。
-#define API_PLUS "https://api.github.com/repos/d51youkun/LumaPlus/releases?per_page=30"
+#define API_PLUS "https://api.github.com/repos/d51youkun/LumaPlus/releases?per_page=100"
 #define API_LUMA "https://api.github.com/repos/Luma3DS/Luma3DS/releases/latest"
 #define TMP_DL   BASE_DIR "/download-tmp.bin"
 
@@ -1129,6 +1151,19 @@ int main(void) {
         }
 
         if (down & KEY_START) break;
+        if (rebootReady && (down & KEY_A)) {
+            set_status("再起動します…");
+            draw();
+            sd_commit();
+            if (R_SUCCEEDED(nsInit())) {
+                NS_RebootSystem();
+                nsExit();
+            }
+            set_status("自動再起動できませんでした。\n電源を切って入れ直してください");
+            rebootReady = false;
+            draw();
+            continue;
+        }
         if (down & KEY_A) {
             refresh_state();
             if (!slotPlus.exists)
@@ -1139,6 +1174,7 @@ int main(void) {
                 confirm = 1;
         }
         if (down & KEY_Y) {
+            rebootReady = false;
             refresh_state();
             if (!slotLuma.exists)
                 set_status("本家Lumaのboot.firmが未配置です。\nLumaSwitcher/luma/boot.firm\nに置いてください");
@@ -1148,12 +1184,14 @@ int main(void) {
                 confirm = 0;
         }
         if (down & KEY_X) {
+            rebootReady = false;
             refresh_state();
             set_status("再判定しました");
         }
-        if (down & KEY_L) do_fetch(true);
-        if (down & KEY_R) do_fetch(false);
+        if (down & KEY_L) { rebootReady = false; do_fetch(true); }
+        if (down & KEY_R) { rebootReady = false; do_fetch(false); }
         if (down & KEY_SELECT) {
+            rebootReady = false;
             char err[220] = "", tagP[64] = "", tagL[64] = "";
             bool okP = fetch_latest(true, err, sizeof(err), tagP, sizeof(tagP));
             char errP[220]; snprintf(errP, sizeof(errP), "%s", err);
