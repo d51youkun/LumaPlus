@@ -38,7 +38,7 @@ static bool findLatestVideo(void)
             memset(&entry, 0, sizeof(entry));
             if (R_FAILED(FSDIR_Read(dir, &read, 1, &entry)) || read == 0)
                 break;
-            if (entry.attributes & FS_ATTRIBUTE_DIRECTORY)
+            if ((entry.attributes & FS_ATTRIBUTE_DIRECTORY) || entry.fileSize == 0)
                 continue;
             char name[64];
             u32 i;
@@ -107,7 +107,8 @@ static bool sendAll(int fd, const void *buf, u32 len)
     const u8 *p = buf;
     while (len)
     {
-        ssize_t n = socSend(fd, p, len, 0);
+        u32 chunk = len > 4096 ? 4096 : len;
+        ssize_t n = socSend(fd, p, chunk, 0);
         if (n <= 0)
             return false;
         p += n;
@@ -173,7 +174,7 @@ static void serveClient(int fd, const char *token, const char *url)
         sendAll(fd, hdr, hlen);
         if (!headOnly)
             sendAll(fd, body, blen);
-        strcpy(statusLine, "スマホが接続しました");
+        strcpy(statusLine, "スマホが接続しました。保存を押してください");
         drawScreen(url);
         return;
     }
@@ -189,42 +190,73 @@ static void serveClient(int fd, const char *token, const char *url)
     }
     u64 size = latestSize;
     IFile_GetSize(&file, &size);
+    // Safari/iOS often asks for a byte range first; honour it
+    // instead of always sending the whole file from 0.
+    u64 rangeStart = 0;
+    const char *rangeHdr = strstr(req, "Range: bytes=");
+    if (!rangeHdr)
+        rangeHdr = strstr(req, "range: bytes=");
+    if (rangeHdr)
+    {
+        const char *n = rangeHdr + 13;
+        while (*n >= '0' && *n <= '9')
+            rangeStart = rangeStart * 10 + (*n++ - '0');
+        if (rangeStart >= size)
+            rangeStart = 0;
+    }
+    file.pos = rangeStart;
+    u64 sendSize = size - rangeStart;
     char hdr[384];
-    int hlen = sprintf(hdr,
-        "HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
-        "Content-Length: %llu\r\nContent-Disposition: attachment; filename=\"%s\"\r\n"
-        "Connection: close\r\n\r\n",
-        isMov ? "video/quicktime" : "video/x-msvideo",
-        (unsigned long long)size, latestName);
+    int hlen;
+    if (rangeStart)
+        hlen = sprintf(hdr,
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: %s\r\n"
+            "Content-Length: %llu\r\nContent-Range: bytes %llu-%llu/%llu\r\n"
+            "Accept-Ranges: bytes\r\n"
+            "Content-Disposition: attachment; filename=\"%s\"\r\n"
+            "Connection: close\r\n\r\n",
+            isMov ? "video/quicktime" : "video/x-msvideo",
+            (unsigned long long)sendSize,
+            (unsigned long long)rangeStart,
+            (unsigned long long)(size - 1),
+            (unsigned long long)size, latestName);
+    else
+        hlen = sprintf(hdr,
+            "HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
+            "Content-Length: %llu\r\nAccept-Ranges: bytes\r\n"
+            "Content-Disposition: attachment; filename=\"%s\"\r\n"
+            "Connection: close\r\n\r\n",
+            isMov ? "video/quicktime" : "video/x-msvideo",
+            (unsigned long long)size, latestName);
     if (!sendAll(fd, hdr, hlen) || headOnly)
     {
         IFile_Close(&file);
         return;
     }
-    static u8 buf[32768];
+    static u8 buf[16384];
     sentBytes = 0;
     u32 lastPct = 999;
-    while (sentBytes < size)
+    while (sentBytes < sendSize)
     {
         u64 got = 0;
-        u32 want = size - sentBytes > sizeof(buf) ? sizeof(buf) : (u32)(size - sentBytes);
+        u32 want = sendSize - sentBytes > sizeof(buf) ? sizeof(buf) : (u32)(sendSize - sentBytes);
         if (R_FAILED(IFile_Read(&file, &got, buf, want)) || got == 0)
             break;
         if (!sendAll(fd, buf, got))
             break;
         sentBytes += got;
-        u32 pct = size ? (u32)(sentBytes * 100 / size) : 100;
+        u32 pct = sendSize ? (u32)(sentBytes * 100 / sendSize) : 100;
         if (pct != lastPct)
         {
             lastPct = pct;
             sprintf(statusLine, "転送中 %lu%% (%lu/%lu KB)",
                 (unsigned long)pct, (unsigned long)(sentBytes / 1024),
-                (unsigned long)(size / 1024));
+                (unsigned long)(sendSize / 1024));
             drawScreen(url);
         }
     }
     IFile_Close(&file);
-    strcpy(statusLine, sentBytes >= size ? "転送が終わりました" : "転送が切れました");
+    strcpy(statusLine, sentBytes >= sendSize ? "転送が終わりました" : "転送が切れました");
     drawScreen(url);
 }
 
@@ -249,7 +281,16 @@ void MiscellaneousMenu_ShareLatestVideo(void)
             ;
         return;
     }
-    if (!Wifi__IsConnected() || R_FAILED(miniSocInit()))
+    if (R_FAILED(miniSocInit()))
+    {
+        strcpy(statusLine, "通信を開始できませんでした");
+        drawScreen("");
+        while (!(waitInput() & KEY_B) && !menuShouldExit)
+            ;
+        return;
+    }
+    long host = socGethostid();
+    if (host == 0 || host == -1)
     {
         strcpy(statusLine, "Wi-Fiに接続してください");
         drawScreen("");
@@ -257,14 +298,13 @@ void MiscellaneousMenu_ShareLatestVideo(void)
             ;
         return;
     }
-    long host = socGethostid();
     u8 *ip = (u8 *)&host;
     char token[16];
     sprintf(token, "%08lx", (unsigned long)(svcGetSystemTick() & 0xFFFFFFFF));
     int server = -1;
     u16 port = 0;
-    const u16 ports[] = { 8080, 8000, 8888 };
-    for (u32 i = 0; i < 3 && server < 0; i++)
+    const u16 ports[] = { 8080, 8000, 8888, 5000, 18080 };
+    for (u32 i = 0; i < 5 && server < 0; i++)
     {
         int fd = socSocket(AF_INET, SOCK_STREAM, 0);
         if (fd < 0)
@@ -273,7 +313,9 @@ void MiscellaneousMenu_ShareLatestVideo(void)
         memset(&addr, 0, sizeof(addr));
         addr.sin_family = AF_INET;
         addr.sin_port = htons(ports[i]);
-        addr.sin_addr.s_addr = 0;
+        addr.sin_addr.s_addr = (u32)host;
+        int one = 1;
+        socSetsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
         if (socBind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0
             && socListen(fd, 2) == 0)
         {
@@ -297,10 +339,10 @@ void MiscellaneousMenu_ShareLatestVideo(void)
     drawScreen(url);
     while (!menuShouldExit)
     {
-        if (waitInputWithTimeout(100) & KEY_B)
+        if (waitInputWithTimeout(10) & KEY_B)
             break;
         struct pollfd pfd = { .fd = server, .events = POLLIN };
-        if (socPoll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN))
+        if (socPoll(&pfd, 1, 100) > 0 && (pfd.revents & POLLIN))
         {
             struct sockaddr_in caddr;
             socklen_t clen = sizeof(caddr);

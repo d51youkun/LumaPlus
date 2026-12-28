@@ -4,7 +4,7 @@
  * plugin loader. Both screens are stacked (top 400x240 over bottom
  * 320x240 centered) into a 400x480 QuickTime MOV (Photo-JPEG video + PCM audio,
  * the same codecs as before, in a container phones and Macs
- * open natively) at 12 fps, saved to
+ * open natively) at 10 fps, saved to
  * sdmc:/video/rec_<datetime>.mov. There is no H.264/AAC
  * hardware encoder on the 3DS (MVD is decode-only) and a
  * software H.264+AAC encoder at this size would bring back
@@ -15,7 +15,7 @@
  * does not end up in the video.
  *
  * Video: fast integer JPEG encoder (even/odd FDCT), 4:2:0,
- * quality 84, 12 fps. Unchanged frames reuse the previous JPEG
+ * quality 84, 10 fps. Unchanged frames reuse the previous JPEG
  * without re-encoding, and the encoder runs at the lowest
  * priority with a yield after every frame. The grab itself
  * only copies the raw framebuffers (contiguous columns); pixel
@@ -52,14 +52,14 @@
 
 #define CAP_WIDTH       400
 #define CAP_HEIGHT      480
-#define CAP_FPS         12
+#define CAP_FPS         10
 #define CAP_QUALITY     84
 #define CAP_RGB_SIZE    (CAP_WIDTH * CAP_HEIGHT * 3)
 // Raw framebuffer slot: packed columns (240 px each, up to 4 B/px),
 // top screen 400 columns then bottom screen 320 columns.
 #define CAP_RAW_TOP     (400 * 240 * 4)
 #define CAP_RAW_SIZE    ((400 + 320) * 240 * 4)
-#define CAP_WRITE_BUF   (256 * 1024)
+#define CAP_WRITE_BUF   (128 * 1024)
 #define CAP_JPG_CAP     (256 * 1024)
 #define CAP_SLOTS_MAX   4
 #define CAP_FRAMES_MAX  (CAP_FPS * 60 * 30) // 30 minutes of video frames
@@ -393,7 +393,7 @@ static void captureAudioThreadMain(void)
                        (CAP_AUDIO_FRAME - first) * 4);
             capAudioRingWrite += CAP_AUDIO_FRAME;
         }
-        svcSleepThread(2 * 1000 * 1000LL);
+        svcSleepThread(3 * 1000 * 1000LL);
     }
 }
 
@@ -883,7 +883,7 @@ static void captureEncoderThreadMain(void)
                 // Yield a slice to the foreground title after every
                 // frame; the timestamp duplication keeps duration
                 // real-time if this makes the encoder fall behind.
-                svcSleepThread(1 * 1000 * 1000LL);
+                svcSleepThread(2 * 1000 * 1000LL);
             }
             capSlotState[slot] = 0;
         }
@@ -1042,18 +1042,18 @@ void Capture_Init(void)
         return;
     // System core, deliberately below the menu thread (52) and
     // foreground titles: recording must never preempt the game or
-    // HOME. Cheaper encoding (12 fps, 4:2:0) plus frame
+    // HOME. Cheaper encoding (10 fps, 4:2:0) plus frame
     // duplication keeps the video real-time even when the encoder
     // only gets leftover cycles.
     if (R_SUCCEEDED(MyThread_Create(&capThread, captureEncoderThreadMain,
                                     capThreadStack, sizeof(capThreadStack),
-                                    0x3C, CORE_SYSTEM)))
+                                    0x3F, CORE_SYSTEM)))
         capThreadStarted = true;
     if (capThreadStarted &&
         R_SUCCEEDED(MyThread_Create(&capAudioThread, captureAudioThreadMain,
                                     capAudioThreadStack,
                                     sizeof(capAudioThreadStack),
-                                    0x3A, CORE_SYSTEM)))
+                                    0x3E, CORE_SYSTEM)))
         capAudioThreadStarted = true;
     (void)capAudioThreadStarted;
 }
@@ -1083,12 +1083,12 @@ void Capture_Poll(u32 keysHeld)
     if (!capRecording)
         return;
 
-    // Grab at 12 fps (250/3 ms interval, accumulated to avoid drift).
+    // Grab at 10 fps (100 ms interval, accumulated to avoid drift).
     if (nowMs * 3 >= capNextGrabTick3)
     {
-        capNextGrabTick3 += 250;
+        capNextGrabTick3 += 300;
         if (capNextGrabTick3 < nowMs * 3)
-            capNextGrabTick3 = nowMs * 3 + 250;
+            capNextGrabTick3 = nowMs * 3 + 300;
         int slot = -1;
         for (int i = 0; i < capSlots; i++)
             if (capSlotState[i] == 0) { slot = i; break; }

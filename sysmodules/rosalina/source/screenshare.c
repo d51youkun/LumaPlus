@@ -1,7 +1,7 @@
 /* Luma+ screen share & web control (see screenshare.h).
  *
  * The menu thread grabs both framebuffers (raw column copy via
- * kernel backdoor, same as recording) at ~8 fps; a low-priority
+ * kernel backdoor, same as recording) at ~6 fps; a low-priority
  * thread converts + JPEG-encodes and POSTs each frame over plain
  * HTTP to the relay Worker (3dsweb.by-youhei.workers.dev). The
  * POST response carries the current browser input state, which is
@@ -9,7 +9,7 @@
  * title (HOME, games) can be operated from the browser.
  * Passwordless per user request; sharing only runs while toggled
  * on and auto-stops after 30 minutes (Worker free-quota guard:
- * ~8 requests/sec while sharing).
+ * ~6 requests/sec while sharing).
  *
  * GPL-3.0-or-later, same as the rest of Luma+.
  */
@@ -32,8 +32,8 @@
 
 #define SS_WIDTH     400
 #define SS_HEIGHT    480
-#define SS_QUALITY   88
-#define SS_INTERVAL_MS 125
+#define SS_QUALITY   80
+#define SS_INTERVAL_MS 167
 #define SS_MAX_MS    (30 * 60 * 1000)
 #define SS_COMBO     (KEY_L | KEY_X | KEY_DDOWN)
 #define SS_HOST      "3dsweb.by-youhei.workers.dev"
@@ -45,9 +45,13 @@
 #define SS_JPG_CAP   (256 * 1024)
 // System-region memory like capture (0x0E000000); 0x0F000000 is free.
 #define SS_MEM_ADDR  0x0F000000
-#define SS_MEM_SIZE  ((SS_RAW_SIZE + SS_RGB_SIZE + SS_JPG_CAP + 0xFFF) & ~0xFFFu)
+#define SS_MEM_SIZE  ((2 * SS_RAW_SIZE + SS_RGB_SIZE + 2 * SS_JPG_CAP + 0xFFF) & ~0xFFFu)
 
 static u8 *ssRaw, *ssRgb, *ssJpg;
+static u8 *ssPrevRaw, *ssPrevJpg;
+static u32 ssPrevJpgSize = 0;
+static u32 ssPrevFormat[2];
+static bool ssPrevValid = false;
 static bool ssMemReady = false;
 static volatile bool ssActive = false;
 static volatile int ssSlotState = 0; // 0 free, 1 ready, 2 sending
@@ -143,12 +147,19 @@ static void ssConvertRawScreen(u8 *rgb, const u8 *raw, u32 format,
                                int width, int dstX, int dstY)
 {
     u32 bpp = ssFormatSizes[format];
-    for (int x = 0; x < width; x++)
+    // 16-column tiles (same as recording): row-wise writes keep
+    // both raw reads and RGB writes cache-friendly; the old
+    // column-at-a-time version wrote with a 1200-byte stride.
+    for (int x0 = 0; x0 < width; x0 += 16)
     {
-        const u8 *col = raw + x * 240 * 4;
-        u8 *dst = rgb + (dstY * SS_WIDTH + dstX + x) * 3;
-        for (int y = 0; y < 240; y++, dst += SS_WIDTH * 3)
-            ssConvertPixel(dst, col + (239 - y) * bpp, format);
+        int tw = width - x0 < 16 ? width - x0 : 16;
+        for (int y = 0; y < 240; y++)
+        {
+            u8 *dst = rgb + ((dstY + y) * SS_WIDTH + dstX + x0) * 3;
+            for (int x = 0; x < tw; x++, dst += 3)
+                ssConvertPixel(dst,
+                    raw + (x0 + x) * 240 * 4 + (239 - y) * bpp, format);
+        }
     }
 }
 
@@ -372,9 +383,35 @@ static void ssThreadMain(void)
         if (!ssActive || ssSlotState != 1)
             continue;
         ssSlotState = 2;
-        ssConvertRawFrame(ssRgb, ssRaw, ssSlotFormat);
-        u32 jpgSize = CaptureJpeg_Encode(ssRgb, SS_WIDTH, SS_HEIGHT,
+        u32 jpgSize;
+        if (ssPrevValid && ssPrevJpgSize &&
+            ssSlotFormat[0] == ssPrevFormat[0] &&
+            ssSlotFormat[1] == ssPrevFormat[1] &&
+            memcmp(ssRaw, ssPrevRaw, SS_RAW_SIZE) == 0)
+        {
+            // Unchanged screen: reuse the previous JPEG (still POST
+            // it so browser input keeps flowing) and skip the
+            // convert+encode entirely.
+            memcpy(ssJpg, ssPrevJpg, ssPrevJpgSize);
+            jpgSize = ssPrevJpgSize;
+        }
+        else
+        {
+            ssConvertRawFrame(ssRgb, ssRaw, ssSlotFormat);
+            jpgSize = CaptureJpeg_Encode(ssRgb, SS_WIDTH, SS_HEIGHT,
                                          SS_QUALITY, ssJpg, SS_JPG_CAP);
+            if (jpgSize)
+            {
+                memcpy(ssPrevJpg, ssJpg, jpgSize);
+                ssPrevJpgSize = jpgSize;
+                memcpy(ssPrevRaw, ssRaw, SS_RAW_SIZE);
+                ssPrevFormat[0] = ssSlotFormat[0];
+                ssPrevFormat[1] = ssSlotFormat[1];
+                ssPrevValid = true;
+            }
+            // Yield a slice to the foreground title after encoding.
+            svcSleepThread(2 * 1000 * 1000LL);
+        }
         ssSlotState = 0;
         if (jpgSize && ssActive)
         {
@@ -407,8 +444,10 @@ static bool ssAllocMem(void)
     if (R_FAILED(res))
         return false;
     ssRaw = (u8 *)SS_MEM_ADDR;
-    ssRgb = ssRaw + SS_RAW_SIZE;
+    ssPrevRaw = ssRaw + SS_RAW_SIZE;
+    ssRgb = ssPrevRaw + SS_RAW_SIZE;
     ssJpg = ssRgb + SS_RGB_SIZE;
+    ssPrevJpg = ssJpg + SS_JPG_CAP;
     ssMemReady = true;
     return true;
 }
@@ -488,6 +527,8 @@ static bool ssStart(void)
     ssFramesSent = 0;
     ssErrors = 0;
     ssSlotState = 0;
+    ssPrevValid = false;
+    ssPrevJpgSize = 0;
     ssStartMs = ssNowMs();
     ssNextGrabMs = 0;
     strcpy(ssStatus, "接続中…");
@@ -500,7 +541,7 @@ void ScreenShare_Init(void)
     if (R_FAILED(svcCreateEvent(&ssWakeEvent, RESET_STICKY)))
         return;
     if (R_SUCCEEDED(MyThread_Create(&ssThread, ssThreadMain, ssThreadStack,
-                                    sizeof(ssThreadStack), 0x38, CORE_SYSTEM)))
+                                    sizeof(ssThreadStack), 0x3C, CORE_SYSTEM)))
         ssThreadStarted = true;
 }
 

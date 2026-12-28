@@ -376,7 +376,7 @@ void menuThreadMain(void)
     {
         // Poll faster while recording so frames are grabbed at ~12fps;
         // cheats keep their original ~50ms cadence.
-        svcSleepThread(((Capture_IsRecording() || ScreenShare_IsActive()) ? 16 : 50) * 1000 * 1000LL);
+        svcSleepThread(((Capture_IsRecording() || ScreenShare_IsActive()) ? 25 : 50) * 1000 * 1000LL);
         if (menuShouldExit)
             continue;
 
