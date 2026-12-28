@@ -45,7 +45,7 @@
 #define SS_JPG_CAP   (256 * 1024)
 // System-region memory like capture (0x0E000000); 0x0F000000 is free.
 #define SS_MEM_ADDR  0x0F000000
-#define SS_MEM_SIZE  ((2 * SS_RAW_SIZE + SS_RGB_SIZE + 2 * SS_JPG_CAP + 0xFFF) & ~0xFFFu)
+#define SS_MEM_SIZE  ((2 * SS_RAW_SIZE + SS_RGB_SIZE + 2 * SS_JPG_CAP + SS_AUDIO_RING * 4 + 0xFFF) & ~0xFFFu)
 
 static u8 *ssRaw, *ssRgb, *ssJpg;
 static u8 *ssPrevRaw, *ssPrevJpg;
@@ -66,6 +66,58 @@ static u64 ssNextGrabMs = 0;
 static bool ssComboWasHeld = false;
 static u32 ssComboHeldSince = 0;
 static u32 ssRelayIp = 0; // network byte order, 0 = unresolved
+
+// DSP final-mix audio (same source as screen recording):
+// 160 stereo samples per 4.889 ms tick at 32728 Hz in shared
+// memory. A low-priority thread copies new frames into a ring;
+// each frame POST appends the PCM collected since the last one.
+#define SS_AUDIO_RING 65536
+#define SS_DSP_REGION0 0x1FF50000
+#define SS_DSP_REGION1 0x1FF70000
+#define SS_DSP_FINAL_MIX_OFF 0xA80
+#define SS_DSP_COUNTER_OFF 0x7FFE
+static s16 *ssAudioRing;
+static volatile u32 ssAudioWrite = 0;
+static u32 ssAudioRead = 0;
+static u16 ssDspCounter[2];
+static MyThread ssAudioThread;
+static u8 CTR_ALIGN(0x1000) ssAudioThreadStack[0x2000];
+
+static u16 ssDspCounterRead(int region)
+{
+    u32 pa = (region ? SS_DSP_REGION1 : SS_DSP_REGION0) + SS_DSP_COUNTER_OFF;
+    return *(vu16 *)PA_PTR(pa);
+}
+
+static void ssAudioThreadMain(void)
+{
+    while (!preTerminationRequested)
+    {
+        if (!ssActive || !ssAudioRing)
+        {
+            svcSleepThread(100 * 1000 * 1000LL);
+            continue;
+        }
+        for (int region = 0; region < 2; region++)
+        {
+            u16 counter = ssDspCounterRead(region);
+            if (counter == ssDspCounter[region])
+                continue;
+            ssDspCounter[region] = counter;
+            u32 pa = (region ? SS_DSP_REGION1 : SS_DSP_REGION0) + SS_DSP_FINAL_MIX_OFF;
+            const s16 *src = (const s16 *)PA_PTR(pa);
+            u32 writePos = ssAudioWrite % SS_AUDIO_RING;
+            u32 first = SS_AUDIO_RING - writePos;
+            if (first > 160)
+                first = 160;
+            memcpy(ssAudioRing + writePos * 2, src, first * 4);
+            if (first < 160)
+                memcpy(ssAudioRing, src + first * 2, (160 - first) * 4);
+            ssAudioWrite += 160;
+        }
+        svcSleepThread(3 * 1000 * 1000LL);
+    }
+}
 
 static MyThread ssThread;
 static u8 CTR_ALIGN(0x1000) ssThreadStack[0x8000];
@@ -279,7 +331,8 @@ static bool ssSendAll(int fd, const void *buf, u32 len)
     const u8 *p = buf;
     while (len)
     {
-        ssize_t n = socSend(fd, p, len, 0);
+        u32 chunk = len > 4096 ? 4096 : len;
+        ssize_t n = socSend(fd, p, chunk, 0);
         if (n <= 0)
             return false;
         p += n; len -= n;
@@ -327,12 +380,36 @@ static bool ssPostFrame(const u8 *jpg, u32 jpgSize)
     bool ok = false;
     if (socConnect(sock, (struct sockaddr *)&addr, sizeof(addr)) == 0)
     {
-        char hdr[256];
+        // Drain audio collected since the last frame (cap ~0.5 s;
+        // older audio is dropped rather than building up delay).
+        u32 avail = ssAudioWrite - ssAudioRead;
+        if (avail > 16384)
+        {
+            ssAudioRead += avail - 16384;
+            avail = 16384;
+        }
+        u32 audioBytes = avail * 4;
+        char hdr[320];
         int hlen = sprintf(hdr,
             "POST /api/frame HTTP/1.1\r\nHost: %s\r\n"
             "Content-Type: image/jpeg\r\nContent-Length: %lu\r\n"
-            "Connection: close\r\n\r\n", SS_HOST, (unsigned long)jpgSize);
-        if (ssSendAll(sock, hdr, hlen) && ssSendAll(sock, jpg, jpgSize))
+            "X-Audio-Bytes: %lu\r\nX-Audio-Rate: 32728\r\n"
+            "Connection: close\r\n\r\n", SS_HOST,
+            (unsigned long)(jpgSize + audioBytes),
+            (unsigned long)audioBytes);
+        bool sent = ssSendAll(sock, hdr, hlen) && ssSendAll(sock, jpg, jpgSize);
+        u32 done = 0;
+        while (sent && done < avail)
+        {
+            u32 readPos = ssAudioRead % SS_AUDIO_RING;
+            u32 chunk = SS_AUDIO_RING - readPos;
+            if (chunk > avail - done)
+                chunk = avail - done;
+            sent = ssSendAll(sock, ssAudioRing + readPos * 2, chunk * 4);
+            ssAudioRead += chunk;
+            done += chunk;
+        }
+        if (sent)
         {
             char resp[1024];
             int total = 0;
@@ -448,6 +525,7 @@ static bool ssAllocMem(void)
     ssRgb = ssPrevRaw + SS_RAW_SIZE;
     ssJpg = ssRgb + SS_RGB_SIZE;
     ssPrevJpg = ssJpg + SS_JPG_CAP;
+    ssAudioRing = (s16 *)(ssPrevJpg + SS_JPG_CAP);
     ssMemReady = true;
     return true;
 }
@@ -529,6 +607,10 @@ static bool ssStart(void)
     ssSlotState = 0;
     ssPrevValid = false;
     ssPrevJpgSize = 0;
+    ssAudioWrite = 0;
+    ssAudioRead = 0;
+    ssDspCounter[0] = ssDspCounterRead(0);
+    ssDspCounter[1] = ssDspCounterRead(1);
     ssStartMs = ssNowMs();
     ssNextGrabMs = 0;
     strcpy(ssStatus, "接続中…");
@@ -543,6 +625,8 @@ void ScreenShare_Init(void)
     if (R_SUCCEEDED(MyThread_Create(&ssThread, ssThreadMain, ssThreadStack,
                                     sizeof(ssThreadStack), 0x3C, CORE_SYSTEM)))
         ssThreadStarted = true;
+    MyThread_Create(&ssAudioThread, ssAudioThreadMain, ssAudioThreadStack,
+                    sizeof(ssAudioThreadStack), 0x3E, CORE_SYSTEM);
 }
 
 static void ssGrabIfDue(u64 now);
