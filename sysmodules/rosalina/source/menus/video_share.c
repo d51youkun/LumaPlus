@@ -46,7 +46,7 @@ static bool findLatestVideo(void)
                 name[i] = entry.name[i] < 0x80 ? (char)entry.name[i] : '?';
             name[i] = 0;
             u32 len = strlen(name);
-            if (len < 9 || strncmp(name, "rec_", 4) != 0 || (strcmp(name + len - 4, ".mov") != 0 && strcmp(name + len - 4, ".avi") != 0))
+            if (len < 9 || strncmp(name, "rec_", 4) != 0 || (strcmp(name + len - 4, ".mp4") != 0 && strcmp(name + len - 4, ".mov") != 0 && strcmp(name + len - 4, ".avi") != 0))
                 continue;
             if (strcmp(name, latestName) > 0)
             {
@@ -153,7 +153,7 @@ static void serveClient(int fd, const char *token, const char *url)
         return;
     }
     const char *ext = latestName + strlen(latestName) - 4;
-    bool isMov = strcmp(ext, ".mov") == 0;
+    bool isMp4 = strcmp(ext, ".mp4") == 0 || strcmp(ext, ".mov") == 0;
     if (strncmp(path, "/video.", 7) != 0)
     {
         char body[1024];
@@ -164,7 +164,7 @@ static void serveClient(int fd, const char *token, const char *url)
             "<h1>録画をスマホへ送る</h1><p>%s<br>%lu KB</p>"
             "<p><a href=\"/video%s?t=%s\" download=\"%s\" "
             "style=\"font-size:24px\">動画を保存する</a></p>"
-            "<p>MOV形式です。そのまま保存して再生できます。</p>"
+            "<p>mp4形式です。そのまま保存して再生できます。</p>"
             "</body></html>",
             latestName, (unsigned long)(latestSize / 1024), ext, token, latestName);
         char hdr[256];
@@ -215,7 +215,7 @@ static void serveClient(int fd, const char *token, const char *url)
             "Accept-Ranges: bytes\r\n"
             "Content-Disposition: attachment; filename=\"%s\"\r\n"
             "Connection: close\r\n\r\n",
-            isMov ? "video/quicktime" : "video/x-msvideo",
+            isMp4 ? "video/mp4" : "video/x-msvideo",
             (unsigned long long)sendSize,
             (unsigned long long)rangeStart,
             (unsigned long long)(size - 1),
@@ -226,7 +226,7 @@ static void serveClient(int fd, const char *token, const char *url)
             "Content-Length: %llu\r\nAccept-Ranges: bytes\r\n"
             "Content-Disposition: attachment; filename=\"%s\"\r\n"
             "Connection: close\r\n\r\n",
-            isMov ? "video/quicktime" : "video/x-msvideo",
+            isMp4 ? "video/mp4" : "video/x-msvideo",
             (unsigned long long)size, latestName);
     if (!sendAll(fd, hdr, hlen) || headOnly)
     {

@@ -2,10 +2,10 @@
  *
  * L + DPadDown + START toggles recording in any title, without the
  * plugin loader. Both screens are stacked (top 400x240 over bottom
- * 320x240 centered) into a 400x480 QuickTime MOV (Photo-JPEG video + PCM audio,
+ * 320x240 centered) into a 400x480 MP4 (Photo-JPEG video + PCM audio,
  * the same codecs as before, in a container phones and Macs
  * open natively) at 10 fps, saved to
- * sdmc:/video/rec_<datetime>.mov. There is no H.264/AAC
+ * sdmc:/video/rec_<datetime>.mp4. There is no H.264/AAC
  * hardware encoder on the 3DS (MVD is decode-only) and a
  * software H.264+AAC encoder at this size would bring back
  * the recording lag, so the codecs stay JPEG+PCM. While recording,
@@ -23,7 +23,7 @@
  * writes are buffered, so recording stays off the foreground
  * title's way. Frames carry
  * grab timestamps; if the encoder falls behind, the previous
- * frame is duplicated in the MOV so the video keeps real-time
+ * frame is duplicated in the MP4 so the video keeps real-time
  * duration instead of playing back too fast.
  *
  * Audio: the DSP writes its final stereo mix (160 samples per
@@ -94,7 +94,7 @@ static u32 capWriteBufLen = 0;
 static u64 capLogicalPos = 0;     // file position incl. buffered bytes
 static u8 *capJpg;                // JPEG output
 static u8 *capPrevJpg;            // previous JPEG (for duplication)
-static u32 *capIndex;             // MOV chunks: offset lo/hi, size, audio flag
+static u32 *capIndex;             // MP4 chunks: offset lo/hi, size, audio flag
 static s16 *capAudioRing;         // stereo PCM ring
 static int capSlots = 0;
 static bool capMemReady = false;
@@ -397,7 +397,7 @@ static void captureAudioThreadMain(void)
     }
 }
 
-// ---------- MOV writing (encoder thread) ----------
+// ---------- MP4 writing (encoder thread) ----------
 //
 // QuickTime container: ftyp + wide + mdat (64-bit size, patched
 // at the end) + moov written on stop. Video samples are the
@@ -483,7 +483,7 @@ static void capAtom(u32 size, const char *type)
 static void capWriteMovHeader(void)
 {
     capAtom(20, "ftyp");
-    capPutTag("qt  "); capPutBE32(0x200); capPutTag("qt  ");
+    capPutTag("isom"); capPutBE32(0x200); capPutTag("mp42");
     capAtom(8, "wide");
     capPutBE32(1); capPutTag("mdat"); capPutBE64(0);
 }
@@ -973,9 +973,9 @@ static bool captureStart(void)
 
     char dateTimeStr[32];
     dateTimeToString(dateTimeStr, osGetTime(), true);
-    // dateTimeStr: YYYY-MM-DD_HH-MM-SS.mmm -> rec_YYYYMMDD_HHMMSS.mov
+    // dateTimeStr: YYYY-MM-DD_HH-MM-SS.mmm -> rec_YYYYMMDD_HHMMSS.mp4
     char name[64];
-    sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s.mov",
+    sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s.mp4",
             dateTimeStr, dateTimeStr + 5, dateTimeStr + 8,
             dateTimeStr + 11, dateTimeStr + 14, dateTimeStr + 17);
 
@@ -986,7 +986,7 @@ static bool captureStart(void)
         if (R_FAILED(LumaPlus_OpenFile(&probe, ARCHIVE_SDMC, name, FS_OPEN_READ)))
             break;
         IFile_Close(&probe);
-        sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s_%d.mov",
+        sprintf(name, "/video/rec_%.4s%.2s%.2s_%.2s%.2s%.2s_%d.mp4",
                 dateTimeStr, dateTimeStr + 5, dateTimeStr + 8,
                 dateTimeStr + 11, dateTimeStr + 14, dateTimeStr + 17, n);
     }
